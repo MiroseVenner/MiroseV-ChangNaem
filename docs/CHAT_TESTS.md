@@ -1,4 +1,4 @@
-# 창냄(ChangNaem) v0.6.0 통합 문법 테스트
+# 창냄(ChangNaem) v0.9.0 통합 문법 테스트
 
 > 각 코드 블록 안쪽 텍스트만 복사해 RisuAI / PocketRisu 어시스턴트 메시지에 붙여 넣으세요.
 

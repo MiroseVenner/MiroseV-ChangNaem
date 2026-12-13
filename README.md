@@ -10,7 +10,7 @@
 
 <p align="center">
   <strong>by <a href="https://github.com/MiroseVenner/">MiroseV</a> (Mirose Venner, The Gardener of the Poisoned Labyrinth)</strong><br>
-  RisuAI · PocketRisu 채팅 안에 70여 종의 PC·모바일 디스플레이 창을 경량 Zero-Lag UI로 구현하는 통합 플러그인 (`v0.7.0`)
+  RisuAI · PocketRisu 채팅 안에 70여 종의 PC·모바일 디스플레이 창을 경량 Zero-Lag UI로 구현하는 통합 플러그인 (`v0.9.0`)
 </p>
 
 ---
@@ -35,7 +35,7 @@ https://raw.githubusercontent.com/MiroseVenner/MiroseV-ChangNaem/main/dist/cnui.
 ### 초심자 3클릭 설치 방법
 
 1. RisuAI 또는 PocketRisu의 **플러그인 설정**에서 위 Raw URL을 등록하거나 [`dist/cnui.js`](dist/cnui.js) 파일을 직접 불러옵니다.
-2. 플러그인 목록에 표시되는 **창낼까?** 메뉴를 클릭합니다.
+2. 플러그인 목록에 표시되는 **창냄** 메뉴(1줄 라벨 + 상태 알약 배지)를 클릭합니다.
 3. 자동으로 열리는 **3단계 간편 설치 마법사**에서 원하는 창 카테고리를 고르고 **완료 및 자동 설치**를 누릅니다.
    - 플러그인 활성화, 디자인 CSS 자동 적용(런타임 주입 우선 · 차단 시 `customCSS` 안전 저장), **통합 로어북 330개(S 169 / R 161)** 자동 설치 및 버전 동기화가 한 번에 완료됩니다.
    - `customCSS` 폴백이 동작한 경우 안내에 따라 **F5(새로고침) 또는 앱 재시작 1회**를 실행해 주세요.
@@ -51,7 +51,8 @@ https://raw.githubusercontent.com/MiroseVenner/MiroseV-ChangNaem/main/dist/cnui.
   - **모바일 일상 · 패스 · 커머스 · 포털 · 업무 · OS · 다크웹**: 잠금화면, 전화, 은행, 당근마켓, 쇼핑몰, 메루카리, 직방/다방, 네이버 메일·Gmail·사내메일, 나무위키, 포털 뉴스·검색, 스팀, 웹툰·OTT, 슬랙, 노션, GitHub, Windows/macOS 팝업·터미널, 화상통화, 음원, 주식/코인(순수 CSS 꺾은선 차트), CCTV, TV 속보, 의료 EMR, 보딩패스·티켓·신분증·재난문자, 탐색기·엑셀·PDF, e스포츠 전적, 데이팅, 학사, 다크웹 `.onion`
   - **선택형 휴대폰 프레임 4기종 & PC/Tor 브라우저 프레임**: 최신/구형 iPhone · 갤럭시 실비율 프레임 + PC/Tor 창 프레임
 - **Zero-Lag 2트랙 UI & 모바일 최적화**:
-  - 옵션 선택(트랙 A) 시 DB·호스트 IPC 0회, `[일괄 적용]`/`[닫기]`(트랙 B) 시 1회 일괄 저장.
+  - 옵션 선택(트랙 A) 시 DB·호스트 IPC 0회, `[변경 적용]`/`[닫기]`(트랙 B) 시 1회 일괄 저장.
+  - RisuPotify 스타일 단일 컬럼 설정 창 & 4종 화면 테마(`리스포티파이` · `장미서재` · `백합정원` · `블랙앤화이트`) O(1) 즉시 전환 지원.
   - 활성 플랫폼만 동적 조립하는 경량 CSS 엔진 + PNG 스프라이트 시트 + 초경량 모드 지원.
   - 타 테마 플러그인(장미서재·백합정원 등) 및 외부 삽화 모듈(아르곤·카본 등)과의 공존 보호 계층 내장.
 - **NovelAI V5 / V4.5 삽화 생성 엔진 (기본 OFF · Zero-Cost)**:
@@ -82,27 +83,6 @@ node --check dist/cnui.js
 
 ---
 
-## 제작자 · MiroseV
-
-<p align="center">
-  <img src="assets/brand/brand-character-header.jpg" alt="Mirose Venner Conservatory" width="100%">
-</p>
-
-<table>
-  <tr>
-    <td width="110" align="center">
-      <img src="assets/brand/brand-character.jpg" alt="Mirose Venner" width="96" style="border-radius: 50%;">
-    </td>
-    <td>
-      <strong>MiroseV</strong> — <em>Mirose Venner, The Gardener of the Poisoned Labyrinth</em><br>
-      GitHub 프로필: <a href="https://github.com/MiroseVenner/">https://github.com/MiroseVenner/</a><br>
-      프로젝트 저장소: <a href="https://github.com/MiroseVenner/MiroseV-ChangNaem">https://github.com/MiroseVenner/MiroseV-ChangNaem</a>
-    </td>
-  </tr>
-</table>
-
----
-
 ## 라이선스
 
-본 프로젝트는 [MIT License](LICENSE)를 따릅니다.
+본 프로젝트는 [GNU Affero General Public License v3.0 (GNU AGPL-3.0)](LICENSE)을 따릅니다.

@@ -192,7 +192,7 @@
     groups.community.dc=false;groups.community.dcmini=false;groups.community.dcminor=true;
     return {
       dcParent:true,enabled:false,venusBlessing:false,loreEnabled:true,svgBadges:true,socialAvatars:true,
-      ultraLight:false,autoRuntimeCss:true,fullCssCompat:false,messengerTimeMode:'auto24',deviceViewMode:'auto',
+      ultraLight:false,autoRuntimeCss:true,fullCssCompat:false,uiTheme:'spotify',messengerTimeMode:'auto24',deviceViewMode:'auto',
       mode:'auto',allowedBots:[],atmosphere:false,
       atmosphereGroups:Object.fromEntries(Object.entries(GROUPS).map(([g,v])=>[g,Object.fromEntries(Object.keys(v.values).map(k=>[k,true]))])),
       legacy:true,avoidLegacyModule:true,groups,
@@ -216,6 +216,7 @@
     for(let k of ['enabled','loreEnabled','legacy','avoidLegacyModule','svgBadges','socialAvatars','venusBlessing','ultraLight','autoRuntimeCss','fullCssCompat'])
       if(typeof saved[k]==='boolean')d[k]=saved[k];
     if(['auto','all','manual'].includes(saved.mode))d.mode=saved.mode;
+    if(['spotify','briar','lily','bw'].includes(saved.uiTheme))d.uiTheme=saved.uiTheme;
     if(['auto24','alwaysTime','alwaysDate'].includes(saved.messengerTimeMode))d.messengerTimeMode=saved.messengerTimeMode;
     if(['auto','mobile','pc'].includes(saved.deviceViewMode))d.deviceViewMode=saved.deviceViewMode;
     if(typeof saved.atmosphere==='boolean')d.atmosphere=saved.atmosphere;

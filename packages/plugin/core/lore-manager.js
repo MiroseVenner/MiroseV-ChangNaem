@@ -1,7 +1,7 @@
   const CATALOG_NAMESPACE = 'icui124_lore_catalog';
   const CNUI_LORE_MODULE_ID = 'cnui-lorebook-module-v1';
   const CNUI_LORE_NAMESPACE = 'cnui_lore_catalog';
-  const CNUI_LORE_VERSION = '0.7.0';
+  const CNUI_LORE_VERSION = '0.9.0';
   const CNUI_LORE_COUNTS = {syntax:169,realism:161,total:330};
   const CNUI_KNOWN_LORE_IDS = new Set([
     CNUI_LORE_MODULE_ID,

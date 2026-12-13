@@ -7,7 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 
-const VERSION = '0.7.0';
+const VERSION = '0.9.0';
 const PLUGIN_FILENAME = `창냄_알파_테스트_플러그인_v${VERSION}.js`;
 const AUTO_UPDATE_FILENAME = 'cnui.js';
 const LORE_FILENAME = `창냄_알파_테스트_로어북_v${VERSION}.risum`;
@@ -84,6 +84,8 @@ const MODULE_ORDER = [
   'packages/plugin/core/css-manager.js',
   'packages/plugin/settings/settings-sprites.generated.js',
   'packages/plugin/settings/brand-assets.generated.js',
+  'packages/plugin/settings/menu-badge.js',
+  'packages/plugin/settings/theme-sync.js',
   'packages/plugin/settings/settings-ui.js',
   'packages/plugin/core/bootstrap.js',
 ];
@@ -145,7 +147,7 @@ function encodeRisum(moduleObj) {
 function main() {
   verifyVenusIntegrity();
 
-  const lorePath = path.join(ROOT, 'packages/lorebook/entries/cnui-lorebook-v0.7.0.json');
+  const lorePath = path.join(ROOT, 'packages/lorebook/entries/cnui-lorebook-v0.9.0.json');
   const entries = JSON.parse(fs.readFileSync(lorePath, 'utf8'));
   if (!Array.isArray(entries) || entries.length !== 330) {
     throw new Error(`Expected 330 lorebook entries, got ${Array.isArray(entries) ? entries.length : typeof entries}`);

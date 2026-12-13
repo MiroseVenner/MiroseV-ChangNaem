@@ -20,7 +20,23 @@
     if(config.enabled && config.autoRuntimeCss){
       await applyRuntimeStyle();
     }
+    let cnuiUnloaded=false;
+    let cnuiMenuObserver=null;
     await refreshHostSettingTitle();
+    try{
+      if(typeof API.getRootDocument==='function'&&typeof API.createMutationObserver==='function'){
+        const rdoc=await API.getRootDocument();
+        const bodyEl=rdoc&&typeof rdoc.querySelector==='function'?await rdoc.querySelector('body'):null;
+        if(bodyEl){
+          cnuiMenuObserver=await API.createMutationObserver(()=>{
+            if(!cnuiUnloaded&&!cnuiSettingsModalOpen)cnuiMenuBadge.scheduleSync();
+          });
+          if(cnuiMenuObserver&&typeof cnuiMenuObserver.observe==='function'){
+            await cnuiMenuObserver.observe(bodyEl,{childList:true});
+          }
+        }
+      }
+    }catch(error){console.warn('[CNUI] Menu badge observer skipped',error);}
     await API.addRisuScriptHandler('display',displayHandler);
     if(typeof naiOutputHandler==='function'){
       try{await API.addRisuScriptHandler('output',naiOutputHandler);}catch(error){console.warn('[CNUI NAI] Output handler skipped',error);}
@@ -29,7 +45,15 @@
       try{await naiInitChatDelegation();}catch(error){console.warn('[CNUI NAI] Chat delegation skipped',error);}
     }
     if(API.onUnload)await API.onUnload(async()=>{
+      cnuiUnloaded=true;
       pocketLoreSessionConsent=false;
+      if(cnuiMenuObserver&&typeof cnuiMenuObserver.disconnect==='function'){
+        try{await cnuiMenuObserver.disconnect();}catch{}
+        cnuiMenuObserver=null;
+      }
+      if(typeof cnuiMenuBadge==='object'&&typeof cnuiMenuBadge.destroy==='function'){
+        try{await cnuiMenuBadge.destroy();}catch{}
+      }
       if(typeof naiCleanupPipeline==='function'){try{naiCleanupPipeline();}catch{}}
       invalidateDisplayCache();
       await removeRuntimeStyle();
