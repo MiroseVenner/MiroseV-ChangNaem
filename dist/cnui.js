@@ -20300,16 +20300,17 @@
       <header class="cn-submodal-head">
         <div>
           <h2 id="cnui-manual-title">창냄 v${VERSION} 베타 · 변경 사항 및 사용 설명서</h2>
-          <div class="cn-hint">v0.3.0 → v${VERSION} 누적 7개 버전 요약 · by ${BRAND_NAME}</div>
+          <div class="cn-hint">v0.1.9.3 → v${VERSION} 누적 8개 버전 요약 · by ${BRAND_NAME}</div>
         </div>
         <button class="cn-sp-outline-btn sm" id="manual-close-top" type="button">닫기 ✕</button>
       </header>
       <div class="cn-submodal-body">
-        <div class="cn-guide"><strong>v0.3.0 → v${VERSION} 베타 누적 변경 요약 (7개 버전: v0.4.0 → v0.4.5 → v0.5.0 → v0.5.5 → v0.6.0 → v0.7.0 → v${VERSION})</strong>
+        <div class="cn-guide"><strong>v0.1.9.3 → v${VERSION} 베타 누적 변경 요약 (8개 버전: v0.3.0 → v0.4.0 → v0.4.5 → v0.5.0 → v0.5.5 → v0.6.0 → v0.7.0 → v${VERSION})</strong>
 • <strong>NovelAI V5 / V4.5 삽화 생성 엔진 (v0.7.0, 기본 OFF · Zero-Cost)</strong>: 19개 플랫폼 <b>[🖼장면:]</b>·<b>[🖼방송화면:]</b>·<b>[🖼짤방:]</b>·<b>[🖼사진:]</b>·<b>[🖼배경:]</b> 슬롯 자동 렌더링, 다중 API 키 라운드로빈, 내장 15종 그림체 + NAIA <code>.json</code> 프리셋, 랜덤 그림체 그룹·플랫폼별 그림체 매트릭스, 봇별 캐릭터 프롬프트 &amp; V5 Character Reference, 7종 보조 LLM, UI 제외 네거티브 가드, IndexedDB/하이브리드 영구 보관, 생성 로그·갤러리 뷰어.
 • <strong>베타 전환 · 설정 창 개편 · 초기 권한 (v${VERSION})</strong>: 1줄 플러그인 메뉴(창냄) + 상태 알약 배지, RisuPotify 스타일 단일 컬럼 설정 창 &amp; 4종 화면 테마(리스포티파이·장미서재·백합정원·블랙앤화이트), 설치·업데이트 시 초기 4종 권한 일괄 요청(DB 읽기·화면 DOM 제어·채팅 스크립트 훅·DB 쓰기), 네이티브 자동 업데이트(<code>dist/cnui.js</code>).
+• <strong>휴대폰 4기종 프레임 · 모바일 일상 · 숏폼 (v0.3.0)</strong>: 4기종 PNG 휴대폰 베젤(<code>|최신아이폰</code>·<code>|구형아이폰</code>·<code>|최신갤럭시</code>·<code>|구형갤럭시</code>), 모바일 일상 4종(잠금·전화·은행·메모/지도/배달), 숏폼 4종(유튜브 쇼츠·틱톡·치지직/숲 클립).
 • <strong>모바일/PC 듀얼 뷰 &amp; 외부 프레임 4종 (v0.4.0~v0.5.5)</strong>: <code>|모바일</code>/<code>|PC</code>, <code>|PC브라우저</code>·<code>|윈도우창</code>·<code>|맥창</code>·<code>|토르브라우저</code>, 휴대폰 4기종 실비율 고정·내부 스크롤.
-• <strong>플랫폼 대확장 (v0.4.0~v0.6.0, 로어북 216 → 330개 / S 169 · R 161)</strong>: 국내 커뮤니티 8종·당근 3종·쇼핑 3종 / 팬덤·SNS·블로그·이메일 3종·다크웹 <code>.onion</code> 3종 / 나무위키·뉴스·검색/지식iN·스팀·웹툰·OTT·잡플래닛 / 슬랙·노션·GitHub·OS 팝업·터미널·AI 4종 / 화상통화·음원·주식/코인 순수 CSS 차트·CCTV·TV 속보·의료 EMR·탑승권/티켓/신분증/재난문자·탐색기/엑셀/PDF·e스포츠·데이팅·학사 + 글로벌/JP 프리셋 8종.
+• <strong>플랫폼 대확장 (v0.3.0~v0.6.0, 로어북 194 → 330개 / S 169 · R 161)</strong>: 국내 커뮤니티 8종·당근 3종·쇼핑 3종 / 팬덤·SNS·블로그·이메일 3종·다크웹 <code>.onion</code> 3종 / 나무위키·뉴스·검색/지식iN·스팀·웹툰·OTT·잡플래닛 / 슬랙·노션·GitHub·OS 팝업·터미널·AI 4종 / 화상통화·음원·주식/코인 순수 CSS 차트·CCTV·TV 속보·의료 EMR·탑승권/티켓/신분증/재난문자·탐색기/엑셀/PDF·e스포츠·데이팅·학사 + 글로벌/JP 프리셋 8종.
 • <strong>Zero-Lag 경량화 &amp; 안정화 (v0.3.0~v0.7.0)</strong>: 2트랙 드래프트 UI, 활성 플랫폼 동적 CSS 조립(<code>fullCssCompat</code>), 교차 렌더러·<code>&lt;!--bs--&gt;</code>·마크다운·비너스 병행 허용·로어북 답글 오출력 방지, 공식 RisuAI / PocketRisu 전용 지원.</div>
         <div class="cn-field">
           <label>빠른 문법 요약 (NovelAI 삽화 슬롯 &amp; 최신 플랫폼 예시)</label>
