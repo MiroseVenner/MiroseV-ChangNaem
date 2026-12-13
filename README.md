@@ -58,7 +58,7 @@ https://raw.githubusercontent.com/MiroseVenner/MiroseV-ChangNaem/main/dist/cnui.
   - 타 테마 플러그인(장미서재·백합정원 등) 및 외부 삽화 모듈(아르곤·카본 등)과의 공존 보호 계층 내장.
 - **NovelAI V5 / V4.5 삽화 생성 엔진 (v0.7.0~, 기본 OFF · Zero-Cost)**:
   - 기능을 끄면 API 호출·추가 CSS·IPC 비용 0.
-  - 켜면 19개 플랫폼 렌더러의 `[🖼장면:]`·`[🖼방송화면:]`·`[🖼짤방:]`·`[🖼사진:]`·`[🖼배경:]` 슬롯을 다중 API 키 라운드로빈, 내장 15종 그림체 + NAIA `.json` 프리셋, 랜덤 그림체 그룹·플랫폼별 그림체 매트릭스, 봇별 캐릭터 프롬프트·V5 Character Reference, 7종 보조 LLM, IndexedDB/하이브리드 영구 보관으로 자동 렌더링.
+  - 켜면 19개 플랫폼 렌더러의 `[🖼장면:]`·`[🖼방송화면:]`·`[🖼짤방:]`·`[🖼사진:]`·`[🖼배경:]` 슬롯을 다중 API 키 라운드로빈, 내장 14종 그림체 + NAIA `.json` 프리셋, 랜덤 그림체 그룹·플랫폼별 그림체 매트릭스, 봇별 캐릭터 프롬프트·V5 Character Reference, 7종 보조 LLM, IndexedDB/하이브리드 영구 보관으로 자동 렌더링.
 - **ARCHEIA 비너스 v0.5.1 호환 모드**:
   - 비너스의 가호 신성 중계 채팅 호환 코드(`packages/plugin/compat/venus/`)를 원형 보존하여 타 플랫폼과 병행 사용 가능.
 

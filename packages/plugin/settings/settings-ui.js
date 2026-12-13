@@ -311,7 +311,7 @@
       </header>
       <div class="cn-submodal-body">
         <div class="cn-guide"><strong>v0.1.9.3 → v${VERSION} 베타 누적 변경 요약 (8개 버전: v0.3.0 → v0.4.0 → v0.4.5 → v0.5.0 → v0.5.5 → v0.6.0 → v0.7.0 → v${VERSION})</strong>
-• <strong>NovelAI V5 / V4.5 삽화 생성 엔진 (v0.7.0, 기본 OFF · Zero-Cost)</strong>: 19개 플랫폼 <b>[🖼장면:]</b>·<b>[🖼방송화면:]</b>·<b>[🖼짤방:]</b>·<b>[🖼사진:]</b>·<b>[🖼배경:]</b> 슬롯 자동 렌더링, 다중 API 키 라운드로빈, 내장 15종 그림체 + NAIA <code>.json</code> 프리셋, 랜덤 그림체 그룹·플랫폼별 그림체 매트릭스, 봇별 캐릭터 프롬프트 &amp; V5 Character Reference, 7종 보조 LLM, UI 제외 네거티브 가드, IndexedDB/하이브리드 영구 보관, 생성 로그·갤러리 뷰어.
+• <strong>NovelAI V5 / V4.5 삽화 생성 엔진 (v0.7.0, 기본 OFF · Zero-Cost)</strong>: 19개 플랫폼 <b>[🖼장면:]</b>·<b>[🖼방송화면:]</b>·<b>[🖼짤방:]</b>·<b>[🖼사진:]</b>·<b>[🖼배경:]</b> 슬롯 자동 렌더링, 다중 API 키 라운드로빈, 내장 14종 그림체 + NAIA <code>.json</code> 프리셋, 랜덤 그림체 그룹·플랫폼별 그림체 매트릭스, 봇별 캐릭터 프롬프트 &amp; V5 Character Reference, 7종 보조 LLM, UI 제외 네거티브 가드, IndexedDB/하이브리드 영구 보관, 생성 로그·갤러리 뷰어.
 • <strong>베타 전환 · 설정 창 개편 · 초기 권한 (v${VERSION})</strong>: 1줄 플러그인 메뉴(창냄) + 상태 알약 배지, RisuPotify 스타일 단일 컬럼 설정 창 &amp; 4종 화면 테마(리스포티파이·장미서재·백합정원·블랙앤화이트), 설치·업데이트 시 초기 4종 권한 일괄 요청(DB 읽기·화면 DOM 제어·채팅 스크립트 훅·DB 쓰기), 네이티브 자동 업데이트(<code>dist/cnui.js</code>).
 • <strong>휴대폰 4기종 프레임 · 모바일 일상 · 숏폼 (v0.3.0)</strong>: 4기종 PNG 휴대폰 베젤(<code>|최신아이폰</code>·<code>|구형아이폰</code>·<code>|최신갤럭시</code>·<code>|구형갤럭시</code>), 모바일 일상 4종(잠금·전화·은행·메모/지도/배달), 숏폼 4종(유튜브 쇼츠·틱톡·치지직/숲 클립).
 • <strong>모바일/PC 듀얼 뷰 &amp; 외부 프레임 4종 (v0.4.0~v0.5.5)</strong>: <code>|모바일</code>/<code>|PC</code>, <code>|PC브라우저</code>·<code>|윈도우창</code>·<code>|맥창</code>·<code>|토르브라우저</code>, 휴대폰 4기종 실비율 고정·내부 스크롤.
@@ -851,7 +851,7 @@
       if(groups.length){
         opts.push(`<optgroup label="🎲 랜덤 그림체 그룹">${groups.map(g=>`<option value="group:${esc(g.id)}" ${selectedVal==='group:'+g.id?'selected':''}>🎲 ${esc(g.name)} (${(g.styleIds||[]).length}종)</option>`).join('')}</optgroup>`);
       }
-      opts.push(`<optgroup label="내장 그림체 (15종)">${builtins.map(s=>`<option value="${esc(s.id)}" ${selectedVal===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</optgroup>`);
+      opts.push(`<optgroup label="내장 그림체 (${builtins.length}종)">${builtins.map(s=>`<option value="${esc(s.id)}" ${selectedVal===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</optgroup>`);
       if(customs.length){
         opts.push(`<optgroup label="사용자 그림체">${customs.map(s=>`<option value="${esc(s.id)}" ${selectedVal===s.id?'selected':''}>★ ${esc(s.name)}</option>`).join('')}</optgroup>`);
       }
