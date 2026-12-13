@@ -62,6 +62,6 @@
       if(typeof naiOutputHandler==='function'){try{await API.removeRisuScriptHandler('output',naiOutputHandler);}catch{}}
       if(typeof API.unregisterUIPart==='function'){try{await API.unregisterUIPart(CNUI_MENU_ID);}catch{}}
     });
-    console.log(`[CNUI] alpha v${VERSION} loaded; host: ${hostStateLabel()}; runtimeCSS: ${runtimeCssStatus}`);
+    console.log(`[CNUI] beta v${VERSION} loaded; host: ${hostStateLabel()}; runtimeCSS: ${runtimeCssStatus}`);
   }catch(e){console.error('[CNUI] startup failed',e);}
 })();

@@ -1,5 +1,5 @@
 //@name cnui
-//@display-name 창냄(ChangNaem) 알파 테스트 v0.9.0 by MiroseV
+//@display-name 창냄(ChangNaem) 베타 테스트 v0.9.0 by MiroseV
 //@api 3.0
 //@version 0.9.0
 //@update-url https://raw.githubusercontent.com/MiroseVenner/MiroseV-ChangNaem/main/dist/cnui.js
@@ -10,7 +10,7 @@
 (async () => {
   'use strict';
   const API = typeof Risuai !== 'undefined' ? Risuai : (typeof risuai !== 'undefined' ? risuai : null);
-  if (!API) { console.error('[CNUI alpha] RisuAI Plugin API v3.0 not found'); return; }
+  if (!API) { console.error('[CNUI beta] RisuAI Plugin API v3.0 not found'); return; }
   const VERSION = '0.9.0';
   const STORAGE_RESET_EPOCH = '0.1.9.2';
   const BRAND_NAME = 'MiroseV';
