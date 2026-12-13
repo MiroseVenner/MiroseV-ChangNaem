@@ -14723,6 +14723,101 @@
   let hostPreference='auto';
   let hostDetection={kind:'unknown',reason:'호스트 정보를 아직 조회하지 않았습니다.',runtime:null};
   let pocketLoreSessionConsent=false;
+  let cnuiSettingsModalOpen=false;
+  let cnuiUnloaded=false;
+  const cnuiGrantedPerms=new Set();
+  let cnuiDisplayHandlerRegistered=false;
+  let cnuiOutputHandlerRegistered=false;
+
+  async function withContainerHiddenForPermission(fn){
+    const shouldToggle=cnuiSettingsModalOpen&&typeof API.hideContainer==='function'&&typeof API.showContainer==='function';
+    if(shouldToggle){
+      try{await API.hideContainer();}catch{}
+    }
+    try{
+      return await fn();
+    }finally{
+      if(shouldToggle&&cnuiSettingsModalOpen&&!cnuiUnloaded){
+        try{await API.showContainer('fullscreen');}catch{}
+      }
+    }
+  }
+
+  async function ensureCnuiScriptHandlers(){
+    if(!cnuiDisplayHandlerRegistered&&typeof API.addRisuScriptHandler==='function'&&typeof displayHandler==='function'){
+      try{
+        await API.addRisuScriptHandler('display',displayHandler);
+        cnuiDisplayHandlerRegistered=true;
+      }catch(error){console.warn('[CNUI] Display handler registration skipped',error);}
+    }
+    if(!cnuiOutputHandlerRegistered&&typeof API.addRisuScriptHandler==='function'&&typeof naiOutputHandler==='function'){
+      try{
+        await API.addRisuScriptHandler('output',naiOutputHandler);
+        cnuiOutputHandlerRegistered=true;
+      }catch(error){console.warn('[CNUI NAI] Output handler skipped',error);}
+    }
+    return Boolean(cnuiDisplayHandlerRegistered);
+  }
+
+  async function requestAllCnuiPermissions(purpose='권한 확인',{requireDbWrite=false,forceHide=false,registerHandlers=true}={}){
+    const res={
+      supported:typeof API.requestPluginPermission==='function',
+      dbRead:false,
+      dbWrite:false,
+      mainDom:false,
+      replacer:false,
+      db:null,
+      denied:[]
+    };
+    const run=async()=>{
+      if(typeof API.getDatabase==='function'){
+        try{
+          const db=await API.getDatabase(['customCSS','modules','enabledModules','moduleIntergration','personas']);
+          if(db){res.db=db;res.dbRead=true;}
+        }catch{}
+      }
+      if(!res.dbRead)res.denied.push('DB 읽기');
+      if(typeof API.getRootDocument==='function'){
+        try{
+          const doc=await API.getRootDocument();
+          if(doc)res.mainDom=true;
+        }catch{}
+      }
+      if(!res.mainDom)res.denied.push('화면(DOM) 제어');
+      if(registerHandlers){
+        try{res.replacer=await ensureCnuiScriptHandlers();}catch{res.replacer=false;}
+      }else{
+        res.replacer=Boolean(cnuiDisplayHandlerRegistered);
+      }
+      if(!res.replacer)res.denied.push('채팅 스크립트 훅');
+      if(typeof API.requestPluginPermission==='function'){
+        let ok=false;
+        try{
+          ok=Boolean(await API.requestPluginPermission('dbWrite'));
+        }catch(err){
+          if(requireDbWrite)throw new Error(purpose+' 중단: dbWrite 권한 확인 오류 ('+(err?.message||String(err))+')');
+        }
+        if(ok){
+          cnuiGrantedPerms.add('dbWrite');
+          res.dbWrite=true;
+        }else{
+          cnuiGrantedPerms.delete('dbWrite');
+          res.dbWrite=false;
+          res.denied.push('DB 쓰기');
+          if(requireDbWrite)throw new Error(purpose+' 중단: RisuAI의 dbWrite 권한을 승인하지 않았습니다. 다른 경로로 재시도하지 않습니다.');
+        }
+      }else if(activeHost().kind==='pocketrisu'&&typeof API.setDatabaseLite==='function'){
+        res.dbWrite=true;
+      }else{
+        res.denied.push('DB 쓰기');
+        if(requireDbWrite)throw new Error(purpose+' 중단: requestPluginPermission("dbWrite") API를 사용할 수 없습니다.');
+      }
+    };
+    const needHide=cnuiSettingsModalOpen&&(forceHide||(typeof API.requestPluginPermission==='function'&&!cnuiGrantedPerms.has('dbWrite')));
+    if(needHide)await withContainerHiddenForPermission(run);
+    else await run();
+    return res;
+  }
 
   function identifyRuntime(info){
     const platform=String(info?.platform||'').toLowerCase();
@@ -14758,8 +14853,17 @@
     const h=activeHost();
     if(h.kind==='unknown')throw new Error(purpose+' 중단: 호스트를 판별할 수 없습니다. 실행 환경에서 RisuAI 또는 PocketRisu를 선택해 주세요.');
     if(h.kind==='risuai'){
-      if(typeof API.requestPluginPermission!=='function' || !await API.requestPluginPermission('dbWrite'))
+      if(typeof API.requestPluginPermission!=='function')
+        throw new Error(purpose+' 중단: RisuAI의 dbWrite 권한 API가 없습니다.');
+      const needHide=cnuiSettingsModalOpen&&!cnuiGrantedPerms.has('dbWrite');
+      const ok=Boolean(needHide
+        ?await withContainerHiddenForPermission(()=>API.requestPluginPermission('dbWrite'))
+        :await API.requestPluginPermission('dbWrite'));
+      if(!ok){
+        cnuiGrantedPerms.delete('dbWrite');
         throw new Error(purpose+' 중단: RisuAI의 dbWrite 권한을 승인하지 않았습니다. 다른 경로로 재시도하지 않습니다.');
+      }
+      cnuiGrantedPerms.add('dbWrite');
     }else{
       if(!userConfirmed)throw new Error(purpose+' 보류: PocketRisu에서는 먼저 설정창에서 이번 세션의 DB 수정을 승인해야 합니다.');
       if(typeof API.setDatabaseLite!=='function')throw new Error('PocketRisu의 setDatabaseLite API가 없습니다.');
@@ -19221,7 +19325,17 @@
     if(plan.operation!=='restore'){
       await API.pluginStorage.setItem('cnui.cssBackup',{previous:plan.current,afterHash:hash(plan.next),at:new Date().toISOString()});
     }
-    await API.setDatabaseLite({customCSS:plan.next});
+    try{
+      await API.setDatabaseLite({customCSS:plan.next});
+    }catch(err){
+      if(String(err?.message||'').includes('dbWrite permission was just granted')){
+        const recheck=await API.getDatabase(['customCSS']);
+        if(!recheck||String(recheck.customCSS||'')!==plan.current)throw new Error('권한 승인 직후 CSS가 변경되었습니다. 안전을 위해 중단합니다.');
+        await API.setDatabaseLite({customCSS:plan.next});
+      }else{
+        throw err;
+      }
+    }
     const check=await API.getDatabase(['customCSS']);
     if(!check||String(check.customCSS||'')!==plan.next)throw new Error('CSS 저장 후 값 검증에 실패했습니다.');
     if(plan.operation==='restore')await API.pluginStorage.removeItem('cnui.cssBackup');
@@ -19909,7 +20023,6 @@
   });
 
   let cnuiMenuRegistered=false;
-  let cnuiSettingsModalOpen=false;
   let cachedOnboardingState=undefined;
   let cachedManualSeen=undefined;
   let cnuiKeydownBound=false;
@@ -20527,6 +20640,7 @@
               ${settingsToggle('atmosphere','플랫폼별 현실성 보강(R)','지정한 플랫폼에 추가 분위기 로어북을 적용합니다.',config.atmosphere)}
               <div class="cn-divider"></div>
               <div class="cn-row">
+                <button class="cn-sp-outline-btn" type="button" id="check-all-perms">권한 4종 확인</button>
                 <button class="cn-sp-outline-btn" type="button" id="loresync">내부 S/R 항목만 동기화 ↻</button>
                 <button type="button" class="cn-sp-outline-btn danger" id="resetsettings">설정 초기화</button>
               </div>
@@ -21466,6 +21580,9 @@
     $('quick-auto-css').onclick=async()=>{
       const btn=$('quick-auto-css');btn.disabled=true;
       try{
+        if(activeHost().kind==='risuai'&&!cnuiGrantedPerms.has('dbWrite')){
+          await requestAllCnuiPermissions('디자인 CSS 자동 적용',{requireDbWrite:true});
+        }
         if(countDraftDiff(config,draft).count>0)await commitDraftChanges({quiet:true});
         const res=await autoInstallCss({userConfirmed:true});
         msg(res.message);
@@ -21480,6 +21597,9 @@
     $('quick-auto-lore').onclick=async()=>{
       const btn=$('quick-auto-lore');btn.disabled=true;
       try{
+        if(activeHost().kind==='risuai'&&!cnuiGrantedPerms.has('dbWrite')){
+          await requestAllCnuiPermissions('로어북 자동 설치',{requireDbWrite:true});
+        }
         if(countDraftDiff(config,draft).count>0)await commitDraftChanges({quiet:true});
         if(activeHost().kind==='pocketrisu'&&!pocketLoreSessionConsent){
           if(!window.confirm('PocketRisu에 창냄 로어북을 설치/동기화할까요?\n기존 창냄 로어북이 있으면 버전을 확인해 중복 생성하지 않고 안전하게 동기화합니다.'))return;
@@ -21639,6 +21759,16 @@
       }
     }));
 
+    if($('check-all-perms'))$('check-all-perms').onclick=async()=>{
+      const btn=$('check-all-perms');btn.disabled=true;
+      try{
+        const permRes=await requestAllCnuiPermissions('권한 4종 사전 확인',{requireDbWrite:false,forceHide:true});
+        const summary=`DB 읽기:${permRes.dbRead?'허용':'거부'} · 화면 제어:${permRes.mainDom?'허용':'거부'} · 스크립트 훅:${permRes.replacer?'허용':'거부'} · DB 쓰기:${permRes.dbWrite?'허용':'거부'}`;
+        msg(permRes.denied.length?`권한 확인 완료 (일부 미허용: ${permRes.denied.join(', ')}) — ${summary}`:`권한 4종 모두 허용됨 — ${summary}`);
+        await scanQuickStatus();
+      }catch(error){msg('권한 확인 실패: '+(error?.message||String(error)));}
+      finally{btn.disabled=false;}
+    };
     $('loresync').onclick=async()=>{
       const btn=$('loresync');btn.disabled=true;
       try{
@@ -21796,6 +21926,10 @@
         const notes=[];
         let needsReloadAfter=false;
         if(activeHost().kind!=='unknown'){
+          if(activeHost().kind==='risuai'&&!cnuiGrantedPerms.has('dbWrite')){
+            try{await requestAllCnuiPermissions('창냄 간편 설치',{requireDbWrite:true});}
+            catch(e){notes.push('권한 확인 보류: '+(e?.message||e));}
+          }
           try{
             const cssRes=await autoInstallCss({userConfirmed:true});
             notes.push('CSS: '+cssRes.message);
@@ -21891,14 +22025,15 @@
       if(['auto','risuai','pocketrisu'].includes(savedHost))hostPreference=savedHost;
     }catch(error){console.warn('[CNUI] Host preference unavailable',error);}
     await refreshHostDetection();
+    const initPerms=await requestAllCnuiPermissions('초기 설치 · 업데이트 권한 확인',{requireDbWrite:false,registerHandlers:true});
     if(typeof naiLoadAuth==='function'){try{await naiLoadAuth();}catch(error){console.warn('[CNUI NAI] Auth load skipped',error);}}
     if(typeof naiInitVault==='function'){try{await naiInitVault();}catch(error){console.warn('[CNUI NAI] Vault init skipped',error);}}
     if(config.enabled && config.autoRuntimeCss){
       await applyRuntimeStyle();
     }
-    let cnuiUnloaded=false;
     let cnuiMenuObserver=null;
-    await refreshHostSettingTitle();
+    const initCssReport=initPerms?.db?cssReport(String(initPerms.db.customCSS||'')):null;
+    await refreshHostSettingTitle(initCssReport);
     try{
       if(typeof API.getRootDocument==='function'&&typeof API.createMutationObserver==='function'){
         const rdoc=await API.getRootDocument();
@@ -21913,15 +22048,15 @@
         }
       }
     }catch(error){console.warn('[CNUI] Menu badge observer skipped',error);}
-    await API.addRisuScriptHandler('display',displayHandler);
-    if(typeof naiOutputHandler==='function'){
-      try{await API.addRisuScriptHandler('output',naiOutputHandler);}catch(error){console.warn('[CNUI NAI] Output handler skipped',error);}
-    }
+    await ensureCnuiScriptHandlers();
     if(typeof naiInitChatDelegation==='function'){
       try{await naiInitChatDelegation();}catch(error){console.warn('[CNUI NAI] Chat delegation skipped',error);}
     }
     if(API.onUnload)await API.onUnload(async()=>{
       cnuiUnloaded=true;
+      cnuiSettingsModalOpen=false;
+      cnuiDisplayHandlerRegistered=false;
+      cnuiOutputHandlerRegistered=false;
       pocketLoreSessionConsent=false;
       if(cnuiMenuObserver&&typeof cnuiMenuObserver.disconnect==='function'){
         try{await cnuiMenuObserver.disconnect();}catch{}

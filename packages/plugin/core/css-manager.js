@@ -218,7 +218,17 @@
     if(plan.operation!=='restore'){
       await API.pluginStorage.setItem('cnui.cssBackup',{previous:plan.current,afterHash:hash(plan.next),at:new Date().toISOString()});
     }
-    await API.setDatabaseLite({customCSS:plan.next});
+    try{
+      await API.setDatabaseLite({customCSS:plan.next});
+    }catch(err){
+      if(String(err?.message||'').includes('dbWrite permission was just granted')){
+        const recheck=await API.getDatabase(['customCSS']);
+        if(!recheck||String(recheck.customCSS||'')!==plan.current)throw new Error('권한 승인 직후 CSS가 변경되었습니다. 안전을 위해 중단합니다.');
+        await API.setDatabaseLite({customCSS:plan.next});
+      }else{
+        throw err;
+      }
+    }
     const check=await API.getDatabase(['customCSS']);
     if(!check||String(check.customCSS||'')!==plan.next)throw new Error('CSS 저장 후 값 검증에 실패했습니다.');
     if(plan.operation==='restore')await API.pluginStorage.removeItem('cnui.cssBackup');

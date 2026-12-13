@@ -28,7 +28,6 @@
   });
 
   let cnuiMenuRegistered=false;
-  let cnuiSettingsModalOpen=false;
   let cachedOnboardingState=undefined;
   let cachedManualSeen=undefined;
   let cnuiKeydownBound=false;
@@ -646,6 +645,7 @@
               ${settingsToggle('atmosphere','플랫폼별 현실성 보강(R)','지정한 플랫폼에 추가 분위기 로어북을 적용합니다.',config.atmosphere)}
               <div class="cn-divider"></div>
               <div class="cn-row">
+                <button class="cn-sp-outline-btn" type="button" id="check-all-perms">권한 4종 확인</button>
                 <button class="cn-sp-outline-btn" type="button" id="loresync">내부 S/R 항목만 동기화 ↻</button>
                 <button type="button" class="cn-sp-outline-btn danger" id="resetsettings">설정 초기화</button>
               </div>
@@ -1585,6 +1585,9 @@
     $('quick-auto-css').onclick=async()=>{
       const btn=$('quick-auto-css');btn.disabled=true;
       try{
+        if(activeHost().kind==='risuai'&&!cnuiGrantedPerms.has('dbWrite')){
+          await requestAllCnuiPermissions('디자인 CSS 자동 적용',{requireDbWrite:true});
+        }
         if(countDraftDiff(config,draft).count>0)await commitDraftChanges({quiet:true});
         const res=await autoInstallCss({userConfirmed:true});
         msg(res.message);
@@ -1599,6 +1602,9 @@
     $('quick-auto-lore').onclick=async()=>{
       const btn=$('quick-auto-lore');btn.disabled=true;
       try{
+        if(activeHost().kind==='risuai'&&!cnuiGrantedPerms.has('dbWrite')){
+          await requestAllCnuiPermissions('로어북 자동 설치',{requireDbWrite:true});
+        }
         if(countDraftDiff(config,draft).count>0)await commitDraftChanges({quiet:true});
         if(activeHost().kind==='pocketrisu'&&!pocketLoreSessionConsent){
           if(!window.confirm('PocketRisu에 창냄 로어북을 설치/동기화할까요?\n기존 창냄 로어북이 있으면 버전을 확인해 중복 생성하지 않고 안전하게 동기화합니다.'))return;
@@ -1758,6 +1764,16 @@
       }
     }));
 
+    if($('check-all-perms'))$('check-all-perms').onclick=async()=>{
+      const btn=$('check-all-perms');btn.disabled=true;
+      try{
+        const permRes=await requestAllCnuiPermissions('권한 4종 사전 확인',{requireDbWrite:false,forceHide:true});
+        const summary=`DB 읽기:${permRes.dbRead?'허용':'거부'} · 화면 제어:${permRes.mainDom?'허용':'거부'} · 스크립트 훅:${permRes.replacer?'허용':'거부'} · DB 쓰기:${permRes.dbWrite?'허용':'거부'}`;
+        msg(permRes.denied.length?`권한 확인 완료 (일부 미허용: ${permRes.denied.join(', ')}) — ${summary}`:`권한 4종 모두 허용됨 — ${summary}`);
+        await scanQuickStatus();
+      }catch(error){msg('권한 확인 실패: '+(error?.message||String(error)));}
+      finally{btn.disabled=false;}
+    };
     $('loresync').onclick=async()=>{
       const btn=$('loresync');btn.disabled=true;
       try{
@@ -1915,6 +1931,10 @@
         const notes=[];
         let needsReloadAfter=false;
         if(activeHost().kind!=='unknown'){
+          if(activeHost().kind==='risuai'&&!cnuiGrantedPerms.has('dbWrite')){
+            try{await requestAllCnuiPermissions('창냄 간편 설치',{requireDbWrite:true});}
+            catch(e){notes.push('권한 확인 보류: '+(e?.message||e));}
+          }
           try{
             const cssRes=await autoInstallCss({userConfirmed:true});
             notes.push('CSS: '+cssRes.message);

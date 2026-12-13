@@ -15,14 +15,15 @@
       if(['auto','risuai','pocketrisu'].includes(savedHost))hostPreference=savedHost;
     }catch(error){console.warn('[CNUI] Host preference unavailable',error);}
     await refreshHostDetection();
+    const initPerms=await requestAllCnuiPermissions('초기 설치 · 업데이트 권한 확인',{requireDbWrite:false,registerHandlers:true});
     if(typeof naiLoadAuth==='function'){try{await naiLoadAuth();}catch(error){console.warn('[CNUI NAI] Auth load skipped',error);}}
     if(typeof naiInitVault==='function'){try{await naiInitVault();}catch(error){console.warn('[CNUI NAI] Vault init skipped',error);}}
     if(config.enabled && config.autoRuntimeCss){
       await applyRuntimeStyle();
     }
-    let cnuiUnloaded=false;
     let cnuiMenuObserver=null;
-    await refreshHostSettingTitle();
+    const initCssReport=initPerms?.db?cssReport(String(initPerms.db.customCSS||'')):null;
+    await refreshHostSettingTitle(initCssReport);
     try{
       if(typeof API.getRootDocument==='function'&&typeof API.createMutationObserver==='function'){
         const rdoc=await API.getRootDocument();
@@ -37,15 +38,15 @@
         }
       }
     }catch(error){console.warn('[CNUI] Menu badge observer skipped',error);}
-    await API.addRisuScriptHandler('display',displayHandler);
-    if(typeof naiOutputHandler==='function'){
-      try{await API.addRisuScriptHandler('output',naiOutputHandler);}catch(error){console.warn('[CNUI NAI] Output handler skipped',error);}
-    }
+    await ensureCnuiScriptHandlers();
     if(typeof naiInitChatDelegation==='function'){
       try{await naiInitChatDelegation();}catch(error){console.warn('[CNUI NAI] Chat delegation skipped',error);}
     }
     if(API.onUnload)await API.onUnload(async()=>{
       cnuiUnloaded=true;
+      cnuiSettingsModalOpen=false;
+      cnuiDisplayHandlerRegistered=false;
+      cnuiOutputHandlerRegistered=false;
       pocketLoreSessionConsent=false;
       if(cnuiMenuObserver&&typeof cnuiMenuObserver.disconnect==='function'){
         try{await cnuiMenuObserver.disconnect();}catch{}
