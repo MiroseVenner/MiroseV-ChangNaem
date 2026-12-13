@@ -183,7 +183,7 @@
 
   function naiFindStyleById(styleId) {
     const all = naiGetAllStyles();
-    return all.find((s) => s && s.id === styleId) || all[0] || {
+    return all.find((s) => s && s.id === styleId) || all.find((s) => s && s.id === 'naia_new_one') || all[0] || {
       id: 'default',
       name: '기본',
       positive: '',
@@ -205,7 +205,7 @@
       (naiCfg.platformStyleMap && naiCfg.platformStyleMap[platformId]) ||
       (groupKey && naiCfg.groupStyleMap && naiCfg.groupStyleMap[groupKey]) ||
       naiCfg.defaultStyleId ||
-      'default';
+      'naia_new_one';
 
     let chosenId = target;
     if (typeof target === 'string' && target.startsWith('group:')) {
@@ -222,7 +222,7 @@
           if (scope === 'per_window') naiWindowStyleCache.set(cacheKey, chosenId);
         }
       } else {
-        chosenId = naiCfg.defaultStyleId || 'default';
+        chosenId = naiCfg.defaultStyleId || 'naia_new_one';
       }
     }
     return naiFindStyleById(chosenId);

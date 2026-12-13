@@ -2992,7 +2992,7 @@
         enabled:false,promptMode:'aux_convert',auxProvider:'host',auxModel:'',auxEndpoint:'',auxLocation:'us-central1',auxProject:'',
         model:'NAID5F',resolutionTier:'opus_free',storageFormat:'webp',webpQuality:0.88,storageBackend:'hybrid',
         maxPerTurn:4,maxLogCount:200,uiExclusionNegative:true,uiExclusionCustom:'',
-        defaultStyleId:'default',customStyles:[],styleGroups:[],groupStyleMap:{},platformStyleMap:{},
+        defaultStyleId:'naia_new_one',customStyles:[],styleGroups:[],groupStyleMap:{},platformStyleMap:{},
         randomScope:'per_image',botProfiles:{},
         params:{steps:24,cfgScale:4.0,cfgRescale:0.5,sampler:'k_euler_ancestral',scheduler:'karras',varPlus:true}
       }
@@ -3156,7 +3156,7 @@
         if(typeof sn[sk]==='string')tn[sk]=sn[sk].slice(0,sk==='uiExclusionCustom'?800:200);
       }
       if(!tn.auxLocation)tn.auxLocation='us-central1';
-      if(!tn.defaultStyleId)tn.defaultStyleId='default';
+      if(!tn.defaultStyleId||tn.defaultStyleId==='default'||tn.defaultStyleId==='naia_default')tn.defaultStyleId='naia_new_one';
       if(['NAID5F','NAID5C','NAID5FM','NAID4.5F','NAID4.5C','NAID4F'].includes(sn.model))tn.model=sn.model;
       if(['opus_free','small','large'].includes(sn.resolutionTier))tn.resolutionTier=sn.resolutionTier;
       if(['webp','png'].includes(sn.storageFormat))tn.storageFormat=sn.storageFormat;
@@ -17253,7 +17253,7 @@
 
   function naiFindStyleById(styleId) {
     const all = naiGetAllStyles();
-    return all.find((s) => s && s.id === styleId) || all[0] || {
+    return all.find((s) => s && s.id === styleId) || all.find((s) => s && s.id === 'naia_new_one') || all[0] || {
       id: 'default',
       name: '기본',
       positive: '',
@@ -17275,7 +17275,7 @@
       (naiCfg.platformStyleMap && naiCfg.platformStyleMap[platformId]) ||
       (groupKey && naiCfg.groupStyleMap && naiCfg.groupStyleMap[groupKey]) ||
       naiCfg.defaultStyleId ||
-      'default';
+      'naia_new_one';
 
     let chosenId = target;
     if (typeof target === 'string' && target.startsWith('group:')) {
@@ -17292,7 +17292,7 @@
           if (scope === 'per_window') naiWindowStyleCache.set(cacheKey, chosenId);
         }
       } else {
-        chosenId = naiCfg.defaultStyleId || 'default';
+        chosenId = naiCfg.defaultStyleId || 'naia_new_one';
       }
     }
     return naiFindStyleById(chosenId);
@@ -20954,7 +20954,7 @@
             </details>
 
             <div class="cn-divider"></div>
-            <div class="cn-field"><label for="nai-default-style">전역 기본 그림체</label><select class="cn-sp-select full" id="nai-default-style">${naiStyleSelectOptions(n.defaultStyleId||'default',false)}</select></div>
+            <div class="cn-field"><label for="nai-default-style">전역 기본 그림체</label><select class="cn-sp-select full" id="nai-default-style">${naiStyleSelectOptions(n.defaultStyleId||'naia_new_one',false)}</select></div>
             <details class="cn-details">
               <summary>🗂️ 16개 플랫폼 그룹 일괄 그림체 지정</summary>
               <div class="cn-details-body"><div class="cn-grid-2">${Object.entries(GROUPS).map(([gk,gm])=>`<div class="cn-field"><label>${esc(gm.title)}</label><select class="cn-sp-select full" data-nai-group-style="${esc(gk)}">${naiStyleSelectOptions(n.groupStyleMap?.[gk]||'',true,'(전역 기본 그림체 사용)')}</select></div>`).join('')}</div></div>

@@ -975,7 +975,7 @@
             </details>
 
             <div class="cn-divider"></div>
-            <div class="cn-field"><label for="nai-default-style">전역 기본 그림체</label><select class="cn-sp-select full" id="nai-default-style">${naiStyleSelectOptions(n.defaultStyleId||'default',false)}</select></div>
+            <div class="cn-field"><label for="nai-default-style">전역 기본 그림체</label><select class="cn-sp-select full" id="nai-default-style">${naiStyleSelectOptions(n.defaultStyleId||'naia_new_one',false)}</select></div>
             <details class="cn-details">
               <summary>🗂️ 16개 플랫폼 그룹 일괄 그림체 지정</summary>
               <div class="cn-details-body"><div class="cn-grid-2">${Object.entries(GROUPS).map(([gk,gm])=>`<div class="cn-field"><label>${esc(gm.title)}</label><select class="cn-sp-select full" data-nai-group-style="${esc(gk)}">${naiStyleSelectOptions(n.groupStyleMap?.[gk]||'',true,'(전역 기본 그림체 사용)')}</select></div>`).join('')}</div></div>

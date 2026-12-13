@@ -204,7 +204,7 @@
         enabled:false,promptMode:'aux_convert',auxProvider:'host',auxModel:'',auxEndpoint:'',auxLocation:'us-central1',auxProject:'',
         model:'NAID5F',resolutionTier:'opus_free',storageFormat:'webp',webpQuality:0.88,storageBackend:'hybrid',
         maxPerTurn:4,maxLogCount:200,uiExclusionNegative:true,uiExclusionCustom:'',
-        defaultStyleId:'default',customStyles:[],styleGroups:[],groupStyleMap:{},platformStyleMap:{},
+        defaultStyleId:'naia_new_one',customStyles:[],styleGroups:[],groupStyleMap:{},platformStyleMap:{},
         randomScope:'per_image',botProfiles:{},
         params:{steps:24,cfgScale:4.0,cfgRescale:0.5,sampler:'k_euler_ancestral',scheduler:'karras',varPlus:true}
       }
@@ -368,7 +368,7 @@
         if(typeof sn[sk]==='string')tn[sk]=sn[sk].slice(0,sk==='uiExclusionCustom'?800:200);
       }
       if(!tn.auxLocation)tn.auxLocation='us-central1';
-      if(!tn.defaultStyleId)tn.defaultStyleId='default';
+      if(!tn.defaultStyleId||tn.defaultStyleId==='default'||tn.defaultStyleId==='naia_default')tn.defaultStyleId='naia_new_one';
       if(['NAID5F','NAID5C','NAID5FM','NAID4.5F','NAID4.5C','NAID4F'].includes(sn.model))tn.model=sn.model;
       if(['opus_free','small','large'].includes(sn.resolutionTier))tn.resolutionTier=sn.resolutionTier;
       if(['webp','png'].includes(sn.storageFormat))tn.storageFormat=sn.storageFormat;
