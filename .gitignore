@@ -1,0 +1,34 @@
+# Private / AI agent instructions & local reference archives
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.agents/
+1_참고 자료/
+2_참고 자료/
+src/
+
+# Internal handoff / planning / private review docs
+docs/HANDOFF.md
+docs/ROADMAP.md
+docs/EXPANSION_BRAINSTORM.md
+docs/LOREBOOK_*.md
+
+# Internal dev-only scripts
+scripts/verify*.py
+scripts/verify.mjs
+scripts/import_naia_presets.mjs
+scripts/sync_github_repo.mjs
+scripts/build_brand_assets.py
+
+# Build artifacts: keep auto-update dist/cnui.js & checksums tracked
+dist/*
+!dist/cnui.js
+!dist/SHA256SUMS.txt
+
+# OS / runtime clutter
+node_modules/
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
+Thumbs.db

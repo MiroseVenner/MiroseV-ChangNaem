@@ -1,0 +1,194 @@
+  // Phase 1.9-D: Dedicated World Communities Renderer (Reddit, 4chan, A-Channel/5ch)
+  // Pure PNG sprites + Zero-Lag <details> nested replies + Greentext & >>No. anchors + full x-risu- CSS.
+  const wcEsc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  const wcHash = s => {let h=2166136261;for(const c of String(s||''))h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0;};
+  const wcFmt = n => Number(n).toLocaleString('ko-KR');
+
+  function wcHighlightPlain(raw, query){
+    let s = String(raw||'');
+    const marks = [];
+    s = s.replace(/\{\|([^|]+)\|\}/g, (_,m)=>{marks.push(m);return `\x02${marks.length-1}\x03`;});
+    let safe = wcEsc(s);
+    if(!marks.length && query){
+      const qe = wcEsc(query).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+      safe = safe.replace(new RegExp(qe,'gi'), m=>`<mark class="cnui-wc-hit">${m}</mark>`);
+    }
+    safe = safe.replace(/\x02(\d+)\x03/g, (_,idx)=>`<mark class="cnui-wc-hit">${wcEsc(marks[+idx]||'')}</mark>`);
+    return safe;
+  }
+
+  function wcHighlight(raw, query){
+    return formatWithForeignEmbeds(raw, seg => wcHighlightPlain(seg, query).replace(/\r?\n/g, '<br>'));
+  }
+
+  function wcFormat4chanBody(raw, query){
+    return formatWithForeignEmbeds(raw, seg => {
+      // Protect {|highlight|} tokens before splitting on | line separators
+      const protectedMarks = [];
+      const safeRaw = String(seg||'').replace(/\{\|([^|]+)\|\}/g, (whole)=>{
+        protectedMarks.push(whole);
+        return `\x04${protectedMarks.length-1}\x05`;
+      });
+      const lines = safeRaw.split(/\s*\|\s*|\r?\n/).map(part=>part.replace(/\x04(\d+)\x05/g, (_,i)=>protectedMarks[+i]||''));
+      return lines.map(part=>{
+        const t = part.trim();
+        if(/^>(?!>)/.test(t)){
+          return `<span class="cnui-wc-gt">${wcHighlightPlain(t, query)}</span>`;
+        }
+        let out = wcHighlightPlain(t, query);
+        // Highlight >>123456 or >>No.123456 quote anchors
+        out = out.replace(/(&gt;&gt;(?:No\.)?\d+)/g, '<span class="cnui-wc-anchor">$1</span>');
+        return out;
+      }).join('<br>');
+    });
+  }
+
+  function wcFormatAchanBody(raw, query){
+    return formatWithForeignEmbeds(raw, seg => {
+      let out = wcHighlightPlain(seg, query).replace(/\r?\n/g, '<br>');
+      out = out.replace(/(&gt;&gt;\d+(?:-\d+)?)/g, '<span class="cnui-wc-ach-anchor">$1</span>');
+      return out;
+    });
+  }
+
+  function wcFormatBodyWithIllust(raw, query, platformId, mode){
+    let ord = 0;
+    const lines = String(raw ?? '').split(/\r?\n/);
+    const out = [];
+    let buf = [];
+    const flushBuf = () => {
+      if (!buf.length) return;
+      const joined = buf.join('\n');
+      buf = [];
+      const fmt = mode === '4chan' ? wcFormat4chanBody : mode === 'achan' ? wcFormatAchanBody : wcHighlight;
+      if (joined.includes('🖼') && typeof CNUI_ILLUST_TAG_RE !== 'undefined') {
+        out.push(formatWithForeignEmbeds(joined, seg => {
+          const re = new RegExp(CNUI_ILLUST_TAG_RE.source, 'g');
+          let cur = 0, acc = '', m;
+          while ((m = re.exec(seg))) {
+            if (m.index > cur) acc += fmt(seg.slice(cur, m.index), query);
+            acc += renderCnuiIllustSlot(m[0], { platformId, layout: 'inline', defaultRatio: 'mild_wide', ordinal: ord++ });
+            cur = m.index + m[0].length;
+          }
+          if (cur < seg.length) acc += fmt(seg.slice(cur), query);
+          return acc;
+        }));
+      } else {
+        out.push(fmt(joined, query));
+      }
+    };
+    for (const ln of lines) {
+      const t = ln.trim();
+      if (parseCnuiIllustTag(t)) {
+        flushBuf();
+        out.push(renderCnuiIllustSlot(t, { platformId, layout: 'inline', defaultRatio: 'mild_wide', ordinal: ord++ }));
+      } else {
+        buf.push(ln);
+      }
+    }
+    flushBuf();
+    return out.join('');
+  }
+
+  function wcParseLine(raw){
+    const m = /^(--?)\s+([^:\n]+?)\s*:\s*([\s\S]*)$/.exec(raw.trim());
+    if(!m)return null;
+    const isReply = m[1] === '--';
+    let author = m[2].trim(), body = m[3].trim();
+    if(!author || !body)return null;
+    let comments = null, flair = '', fileInfo = '';
+    const cm = /\s+\[(\d+)\]\s*$/.exec(body);
+    if(cm){comments = Number(cm[1]); body = body.slice(0, cm.index).trim();}
+    // Leading [Flair] or [사진]/[짤]/[파일: ...]
+    for(let k=0;k<3;k++){
+      if(/^[\[［]\s*🖼/.test(body))break;
+      const fm = /^\[(사진|짤|이미지|파일\s*[:=]\s*[^\]]+|[^\]\n]{1,22})\]\s*/.exec(body);
+      if(!fm)break;
+      const tag = fm[1].trim();
+      if(/^(?:사진|짤|이미지)$/i.test(tag)) fileInfo = 'image_01.png (412 KB, 1280x720)';
+      else if(/^파일\s*[:=]\s*(.+)$/i.test(tag)) fileInfo = RegExp.$1.trim();
+      else if(!flair) flair = tag;
+      else break;
+      body = body.slice(fm[0].length).trim();
+    }
+    const pm = /^(.*?)\(([^()]+)\)$/.exec(author);
+    if(pm){
+      const t = pm[2].trim();
+      if(!flair){flair = t; author = pm[1].trim();}
+    }
+    return {isReply, author, body, comments, flair, fileInfo};
+  }
+
+  function renderRedditBoard(meta, items){
+    const sub = /^r\//i.test(meta.section) ? meta.section : 'r/' + meta.section;
+    const threads = [];
+    for(const it of items){
+      if(it.isReply && threads.length) threads[threads.length-1].replies.push(it);
+      else threads.push({root:{...it,isReply:false}, replies:[]});
+    }
+    const cardsHtml = threads.map(th=>{
+      const r = th.root;
+      const h = wcHash(r.author + r.body);
+      const votes = 18 + (h % 2400);
+      const cCount = r.comments !== null ? r.comments : (th.replies.length || (2 + (h % 85)));
+      const user = /^u\//i.test(r.author) ? r.author : 'u/' + r.author;
+      const age = `${1 + (h % 14)}h ago`;
+      const flairHtml = r.flair ? `<span class="cnui-wc-rd-flair">${wcEsc(r.flair)}</span>` : '';
+      const repliesHtml = th.replies.length
+        ? `<details class="cnui-wc-replies" open><summary class="cnui-wc-replies-btn">▾ ${th.replies.length} nested replies</summary><div class="cnui-wc-rd-tree">${th.replies.map(rep=>{
+            const ru = /^u\//i.test(rep.author) ? rep.author : 'u/' + rep.author;
+            const rv = 3 + (wcHash(rep.author + rep.body) % 180);
+            return `<div class="cnui-wc-rd-cmt"><div class="cnui-wc-rd-cmt-meta"><b>${wcEsc(ru)}</b><span>· ${1 + (wcHash(rep.body) % 50)}m ago</span></div><div class="cnui-wc-rd-cmt-body">${wcFormatBodyWithIllust(rep.body, meta.search, 'reddit', 'reddit')}</div><div class="cnui-wc-rd-cmt-acts"><span><i class="cnui-sp cnui-sp-wc-upvote"></i>${wcFmt(rv)}</span><span><i class="cnui-sp cnui-sp-wc-downvote"></i></span><span>Reply</span></div></div>`;
+          }).join('')}</div></details>`
+        : '';
+      return `<article class="cnui-wc-rd-post">`+
+        `<div class="cnui-wc-rd-meta"><span class="cnui-wc-rd-u">${wcEsc(user)}</span><span>· ${age}</span>${flairHtml}</div>`+
+        `<div class="cnui-wc-rd-title">${wcFormatBodyWithIllust(r.body, meta.search, 'reddit', 'reddit')}</div>`+
+        `<div class="cnui-wc-rd-bar"><span class="cnui-wc-rd-pill"><i class="cnui-sp cnui-sp-wc-upvote"></i><b>${wcFmt(votes)}</b><i class="cnui-sp cnui-sp-wc-downvote"></i></span><span class="cnui-wc-rd-pill"><i class="cnui-sp cnui-sp-soc-comment"></i>${wcFmt(cCount)}</span><span class="cnui-wc-rd-pill"><i class="cnui-sp cnui-sp-soc-share"></i>Share</span></div>`+
+        `${repliesHtml}</article>`;
+    }).join('');
+    const searchBar = meta.search ? `<div class="cnui-wc-sbar">Search in ${wcEsc(sub)}: <b>${wcEsc(meta.search)}</b></div>` : '';
+    return `<section class="cnui-wc cnui-wc-reddit" aria-label="Reddit ${wcEsc(sub)}"><header class="cnui-wc-rd-head"><span class="cnui-wc-rd-brand"><i class="cnui-sp cnui-sp-wc-reddit" aria-hidden="true"></i><strong>${wcEsc(sub)}</strong></span><span class="cnui-wc-rd-join">Join</span></header>${searchBar}<div class="cnui-wc-rd-list">${cardsHtml}</div></section>`;
+  }
+
+  function render4chanBoard(meta, items){
+    const board = /^\/.*\/$/.test(meta.section) ? meta.section : `/${meta.section.replace(/^\/+|\/+$/g,'')}/`;
+    const baseNo = 84000000 + (wcHash(meta.section + (items[0]?.body||'')) % 900000);
+    const postsHtml = items.map((it, idx)=>{
+      const isOp = idx === 0 && !it.isReply;
+      const no = baseNo + idx * 7;
+      const name = it.author || 'Anonymous';
+      const stamp = `11/28/26(Sat)21:${String(10 + idx).padStart(2,'0')}:${String((wcHash(it.body) % 59)).padStart(2,'0')}`;
+      const fileBar = it.fileInfo ? `<div class="cnui-wc-4c-file">File: <b>${wcEsc(it.fileInfo)}</b></div>` : '';
+      const repFoot = isOp && it.comments !== null ? `<div class="cnui-wc-4c-foot">${it.comments} replies omitted.</div>` : '';
+      return `<article class="cnui-wc-4c-post${isOp?' cnui-wc-4c-op':' cnui-wc-4c-reply'}">${fileBar}<div class="cnui-wc-4c-meta"><strong class="cnui-wc-4c-name">${wcEsc(name)}</strong><span class="cnui-wc-4c-date">${stamp}</span><span class="cnui-wc-4c-no">No.${no}</span></div><div class="cnui-wc-4c-body">${wcFormatBodyWithIllust(it.body, meta.search, 'fourchan', '4chan')}</div>${repFoot}</article>`;
+    }).join('');
+    const searchBar = meta.search ? `<div class="cnui-wc-4c-sbar">Catalog Filter: <b>${wcEsc(meta.search)}</b></div>` : '';
+    return `<section class="cnui-wc cnui-wc-4chan" aria-label="4chan ${wcEsc(board)}"><header class="cnui-wc-4c-head"><i class="cnui-sp cnui-sp-wc-clover" aria-hidden="true"></i><strong>${wcEsc(board)}</strong><span class="cnui-wc-4c-sub">4chan Board</span></header>${searchBar}<div class="cnui-wc-4c-list">${postsHtml}</div></section>`;
+  }
+
+  function renderAchanBoard(meta, items){
+    const postsHtml = items.map((it, idx)=>{
+      const num = idx + 1;
+      const name = it.author || '名無しさん';
+      const idStr = wcHash(name + '|' + meta.section).toString(36).slice(0, 8).toUpperCase().padEnd(8, 'X');
+      const stamp = `2026/11/28(土) 21:${String(10 + idx).padStart(2,'0')}:${String((wcHash(it.body) % 59)).padStart(2,'0')}`;
+      return `<article class="cnui-wc-ach-post"><div class="cnui-wc-ach-meta"><b class="cnui-wc-ach-num">${num}</b> <span>名前：</span><strong class="cnui-wc-ach-name">${wcEsc(name)}</strong> <span class="cnui-wc-ach-date">[${stamp}]</span> <span class="cnui-wc-ach-id">ID:${idStr}</span></div><div class="cnui-wc-ach-body">${wcFormatBodyWithIllust(it.body, meta.search, 'achan', 'achan')}</div></article>`;
+    }).join('');
+    const searchBar = meta.search ? `<div class="cnui-wc-ach-sbar">スレッド検索: <b>${wcEsc(meta.search)}</b></div>` : '';
+    return `<section class="cnui-wc cnui-wc-achan" aria-label="A챤네루 ${wcEsc(meta.section)}"><header class="cnui-wc-ach-head"><strong>Aちゃんねる · ${wcEsc(meta.section)}</strong><span>レス ${items.length}</span></header>${searchBar}<div class="cnui-wc-ach-list">${postsHtml}</div></section>`;
+  }
+
+  function renderWorldCommunityBoard(meta, rawLines){
+    const items = [];
+    for(const raw of rawLines){
+      const p = wcParseLine(raw);
+      if(!p)return null;
+      items.push(p);
+    }
+    if(!items.length)return null;
+    if(meta.k === 'reddit') return renderRedditBoard(meta, items);
+    if(meta.k === 'fourchan') return render4chanBoard(meta, items);
+    if(meta.k === 'achan') return renderAchanBoard(meta, items);
+    return null;
+  }
