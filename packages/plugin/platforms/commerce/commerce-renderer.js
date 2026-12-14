@@ -157,7 +157,7 @@
       const s = raw.trimEnd();
       if (!s.trim()) { descParts.push('<div class="cnui-com-gap"></div>'); continue; }
       const t = s.trim();
-      if (parseCnuiIllustTag(t)) {
+      if (parseCnuiIllustTag(t, { allowLegacy: true })) {
         mediaParts.push(renderCnuiIllustSlot(t, {
           platformId: 'karrot',
           layout: 'inline',
@@ -230,7 +230,7 @@
         const s = raw.trimEnd();
         const t = s.trim();
         if (!t) { if (!inComments && bodyParts.length) bodyParts.push('<div class="cnui-com-gap"></div>'); continue; }
-        if (!inComments && parseCnuiIllustTag(t)) {
+        if (!inComments && parseCnuiIllustTag(t, { allowLegacy: true })) {
           bodyParts.push(renderCnuiIllustSlot(t, {
             platformId: 'karrot',
             layout: 'inline',
@@ -466,7 +466,7 @@
       const s = raw.trimEnd();
       const t = s.trim();
       if (!t) continue;
-      if (parseCnuiIllustTag(t)) {
+      if (parseCnuiIllustTag(t, { allowLegacy: true })) {
         mediaParts.push(renderCnuiIllustSlot(t, {
           platformId: meta.cfgKey,
           layout: 'inline',
@@ -576,7 +576,7 @@
     if (typeof text !== 'string' || !/[\[［]/.test(text) || !COM_QUICK_RE.test(text)) return text;
     const lines = text.replace(/\r\n?/g, '\n').match(/[^\n]*\n|[^\n]+$/g) || [];
     const out = [];
-    const isComSpecial = s => /^--?\s+/.test(s) || /^\[(?:설명|옵션|배송|혜택|안내|배송지|주소|결제|송장|운송장|요청사항|댓글)\s*(?:[:：]|])/i.test(s) || !!parseCnuiIllustTag(s);
+    const isComSpecial = s => /^--?\s+/.test(s) || /^\[(?:설명|옵션|배송|혜택|안내|배송지|주소|결제|송장|운송장|요청사항|댓글)\s*(?:[:：]|])/i.test(s) || !!parseCnuiIllustTag(s, { allowLegacy: true });
     const isOtherBlock = s => (
       isAnyCnuiBlockBoundary(s) ||
       COM_OTHER_HEADER_RE.test(s)

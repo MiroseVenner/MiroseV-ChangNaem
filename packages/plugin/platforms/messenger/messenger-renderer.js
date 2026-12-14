@@ -212,10 +212,11 @@
         continue;
       }
       const s = part.text;
-      if (s.includes('🖼') && typeof CNUI_ILLUST_TAG_RE !== 'undefined') {
-        const re = new RegExp(CNUI_ILLUST_TAG_RE.source, 'g');
+      if (cnuiHasIllustCandidate(s) && typeof CNUI_ILLUST_TAG_RE !== 'undefined') {
+        const re = cnuiIllustScanRe();
         let cur = 0, m;
         while ((m = re.exec(s))) {
+          if (!m[0].includes('🖼') && !parseCnuiIllustTag(m[0], { allowLegacy: true })) continue;
           if (m.index > cur) out += renderPlainWithLegacyMedia(s.slice(cur, m.index));
           out += renderCnuiIllustSlot(m[0], {
             platformId,
@@ -253,7 +254,7 @@
         continue;
       }
 
-      if (parseCnuiIllustTag(s)) {
+      if (parseCnuiIllustTag(s, { allowLegacy: true })) {
         items.push({ kind: 'msg', sender: '상대', self: false, meta: { time: '', read: '', views: '' }, body: s, reply: pendingReply });
         pendingReply = null;
         continue;
@@ -554,7 +555,7 @@
         }
         if (parseMessengerHeader(cur) || /^\[(?:치지직|CHZZK|SOOP|숲|Twitch|트위치|YouTube|유튜브|Kick|킥|TikTok|틱톡|디시인사이드|아카라이브|에펨코리아|펨코|네이버카페|루리웹|Reddit|4chan|A챤네루|X\||Twitter\||ChatGPT|Gemini|Claude|Grok|비너스)/i.test(cur)) break;
         const msgRowRe = /^(?:-\s+[^:()\[\]\r\n]+(?:\([^()]*\))?\s*:|\[(?:날짜|구분|Date|시스템|안내|알림|System|답장|Reply|사진|이미지|Photo|Image|스티커|이모티콘|Sticker)\s*:)/i;
-        if (!msgRowRe.test(cur) && !parseCnuiIllustTag(cur)) {
+        if (!msgRowRe.test(cur) && !parseCnuiIllustTag(cur, { allowLegacy: true })) {
           if (!empty && bodyLines.length && /^-\s+/.test(bodyLines[bodyLines.length - 1])) {
             const emb = consumeForeignEmbedLines(lines, j);
             if (emb) {

@@ -81,7 +81,7 @@
     for (const raw of bodyLines) {
       const t = raw.trim();
       if (!t) continue;
-      if (parseCnuiIllustTag(t)) {
+      if (parseCnuiIllustTag(t, { allowLegacy: true })) {
         mediaSlots.push(renderCnuiIllustSlot(t, {
           platformId: 'videocall',
           layout: 'inline',
@@ -171,7 +171,7 @@
     for (const raw of bodyLines) {
       const t = raw.trim();
       if (!t) continue;
-      if (parseCnuiIllustTag(t)) {
+      if (parseCnuiIllustTag(t, { allowLegacy: true })) {
         media.push(renderCnuiIllustSlot(t, {
           platformId: 'music',
           layout: 'inline',
@@ -436,7 +436,7 @@
     if (typeof text !== 'string' || !/[\[［]/.test(text) || !RT_QUICK_RE.test(text)) return text;
     const lines = text.replace(/\r\n?/g, '\n').match(/[^\n]*\n|[^\n]+$/g) || [];
     const out = [];
-    const isRtSpecial = s => /^-\s+/.test(s) || /^\[(?:채팅|회의\s*채팅|Chat|화면\s*공유|공유화면|Screen|자막|CC|Caption|가사|Lyric(?:s)?|차트|Chart|매도|매수|ASK|BID)\b/i.test(s) || !!parseCnuiIllustTag(s);
+    const isRtSpecial = s => /^-\s+/.test(s) || /^\[(?:채팅|회의\s*채팅|Chat|화면\s*공유|공유화면|Screen|자막|CC|Caption|가사|Lyric(?:s)?|차트|Chart|매도|매수|ASK|BID)\b/i.test(s) || !!parseCnuiIllustTag(s, { allowLegacy: true });
     const isOtherBlock = s => (
       isAnyCnuiBlockBoundary(s) ||
       RT_OTHER_HEADER_RE.test(s)

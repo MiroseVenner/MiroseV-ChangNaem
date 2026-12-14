@@ -1,5 +1,5 @@
   // Phase 6 (v0.7.0): NovelAI Illustration Slot, Broadcast Frame & Background Layer CSS
-  const NAI_CSS = `/* CNUI v0.7.0 NovelAI UI */
+  const NAI_CSS = `/* CNUI v0.9.1 NovelAI UI */
 :is(.cnui-nai-box,.x-risu-cnui-nai-box),:is(.cnui-nai-stream-stage,.x-risu-cnui-nai-stream-stage){display:block;position:relative;border-radius:10px;overflow:hidden;border:1px solid #334155;color:#e2e8f0!important;font-size:12.5px!important;line-height:1.45!important;text-align:left!important;box-sizing:border-box;overflow-wrap:break-word;content-visibility:auto;contain-intrinsic-size:auto 220px;contain:layout style paint;}
 :is(.cnui-nai-box,.x-risu-cnui-nai-box){margin:8px 0;background:#0f141e;}
 :is(.cnui-nai-box,.x-risu-cnui-nai-box) *,:is(.cnui-nai-stream-stage,.x-risu-cnui-nai-stream-stage) *{box-sizing:border-box;text-shadow:none!important;}
@@ -55,4 +55,8 @@
 :is(.cnui-nai-meta-kv,.x-risu-cnui-nai-meta-kv){color:#94a3b8!important;}
 :is(.cnui-nai-meta-kv,.x-risu-cnui-nai-meta-kv) b{color:#e2e8f0!important;font-weight:700!important;}
 :is(.cnui-nai-fallback,.x-risu-cnui-nai-fallback){display:block;margin:6px 0;padding:8px 11px;border-radius:8px;background:#111827;border:1px solid #334155;color:#e2e8f0!important;font-size:12.5px!important;line-height:1.5!important;text-align:left!important;overflow-wrap:break-word;}
+:is(.cnui-nai-standalone,.x-risu-cnui-nai-standalone){display:block;width:100%;max-width:640px;margin:10px auto;}
+:is(.cnui-nai-auto-box,.x-risu-cnui-nai-auto-box){display:block;margin:8px 0 0;border-radius:10px;overflow:hidden;background:#0f141e;}
+:is(.cnui-nai-auto-box,.x-risu-cnui-nai-auto-box)>:is(.cnui-nai-placeholder,.x-risu-cnui-nai-placeholder){margin:0;}
+:is(.cnui-nai-live-paint,.x-risu-cnui-nai-live-paint),[x-cnui-nai-live]{width:100%;height:100%;background-size:cover;background-position:center;background-repeat:no-repeat;display:block;border-radius:inherit;}
 `;

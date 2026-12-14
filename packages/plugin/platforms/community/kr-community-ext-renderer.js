@@ -445,7 +445,7 @@
     };
     for (const bl of bodyLines) {
       const bt = String(bl ?? '').trim();
-      if (parseCnuiIllustTag(bt)) {
+      if (parseCnuiIllustTag(bt, { allowLegacy: true })) {
         flushText();
         segments.push(renderCnuiIllustSlot(bt, { platformId: k, layout: 'inline', defaultRatio: 'mild_wide', ordinal: naiOrd++ }));
         continue;

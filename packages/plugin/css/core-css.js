@@ -127,14 +127,13 @@
 :is(.cnui-ultralight,.x-risu-cnui-ultralight),:is(.cnui-ultralight,.x-risu-cnui-ultralight) *{box-shadow:none!important;text-shadow:none!important;animation:none!important;transition:none!important;filter:none!important}
 @media(prefers-reduced-motion:reduce){.cnui-win,.x-risu-cnui-win,.cnui-win *,.x-risu-cnui-win *{animation:none!important;transition:none!important}}
 :is(.cnui-chzzk-device,.x-risu-cnui-chzzk-device) :is(.cnui-sp,.x-risu-cnui-sp){width:15px!important;height:15px!important}
-:is(.cnui-soop-device,.x-risu-cnui-soop-device) :is(.cnui-sp,.x-risu-cnui-sp){width:13px!important;height:13px!important}
-:is(.cnui12-badge,.x-risu-cnui12-badge) :is(.cnui-sp,.x-risu-cnui-sp),:is(.cnui11-chat-badge,.x-risu-cnui11-chat-badge) :is(.cnui-sp,.x-risu-cnui-sp){width:13px!important;height:13px!important}
+:is(.cnui-soop-device,.x-risu-cnui-soop-device,.cnui12-badge,.x-risu-cnui12-badge,.cnui11-chat-badge,.x-risu-cnui11-chat-badge) :is(.cnui-sp,.x-risu-cnui-sp){width:13px!important;height:13px!important}
 :is(.cnui-chzzk-badge,.x-risu-cnui-chzzk-badge) :is(.cnui-sp,.x-risu-cnui-sp){width:14px!important;height:14px!important}
 :is(.cnui11-twitch-ui,.x-risu-cnui11-twitch-ui) :is(.cnui-tw-badge,.x-risu-cnui-tw-badge) :is(.cnui-sp,.x-risu-cnui-sp){width:12px!important;height:12px!important}
 :is(.cnui11-twitch-ui,.x-risu-cnui11-twitch-ui) :is(.cnui-tw-gift-art,.x-risu-cnui-tw-gift-art) :is(.cnui-sp,.x-risu-cnui-sp){width:28px!important;height:28px!important}
 :is(.cnui-win,.x-risu-cnui-win) :is(img,video,picture,figure,.argon-image-width,.x-risu-argon-image-width,.argon-twin-card,.x-risu-argon-twin-card){max-width:100%!important;height:auto;box-sizing:border-box}
 :is(.cnui-win,.x-risu-cnui-win) img{display:block;border-radius:8px}
-:is(.cnui-win,.x-risu-cnui-win):has(:is([role="dialog"],.is-menu,.x-risu-is-menu,.argon-modal-overlay,.x-risu-argon-modal-overlay)),:is(.cnui-win,.x-risu-cnui-win):has(:is(.argon-result-overlay,.x-risu-argon-result-overlay,.argon-nai-editor-overlay,.x-risu-argon-nai-editor-overlay)){contain:none!important;overflow:visible!important}`;
+:is(.cnui-win,.x-risu-cnui-win):has(:is([role="dialog"],.is-menu,.x-risu-is-menu,.argon-modal-overlay,.x-risu-argon-modal-overlay,.argon-result-overlay,.x-risu-argon-result-overlay,.argon-nai-editor-overlay,.x-risu-argon-nai-editor-overlay)){contain:none!important;overflow:visible!important}`;
 
   function compactCss(css){
     if(!css)return '';
@@ -185,14 +184,15 @@
       const it=items[k];if(it.kind!=='rule')continue;
       let m=seen.get(it.sel);if(!m){m=new Map();seen.set(it.sel,m);}
       const kept=[];
-      for(const d of parsed[k]){
+      for(let j=parsed[k].length-1;j>=0;j--){
+        const d=parsed[k][j];
         if(!d.prop){kept.push(d);continue;}
         const later=m.get(d.prop);
         if(later&&(later.imp||!d.imp))continue;
         if(!later||(d.imp&&!later.imp))m.set(d.prop,{imp:d.imp});
         kept.push(d);
       }
-      parsed[k]=kept;
+      parsed[k]=kept.reverse();
     }
     // Merge exact duplicate top-level selectors into their latest occurrence (cascade-safe because dead props were already pruned)
     const lastIdxBySel=new Map();
@@ -250,12 +250,13 @@
         const hx=rgb+aHex;
         return (hx[0]===hx[1]&&hx[2]===hx[3]&&hx[4]===hx[5]&&hx[6]===hx[7])?`#${hx[0]}${hx[2]}${hx[4]}${hx[6]}`:`#${hx}`;
       })
+      .replace(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/gi,(_,r,g,b)=>`#${toHex2(r)}${toHex2(g)}${toHex2(b)}`)
       .replace(/#([0-9a-f])\1([0-9a-f])\2([0-9a-f])\3\b/gi,'#$1$2$3')
       .replace(/([\s:(,])0(?:px|em|rem)\b/gi,'$10')
       .replace(/([\s:(,])0\.(\d+)/g,'$1.$2')
-      .replace(/(margin|padding|gap|border-radius):([0-9.a-z%]+)\s+\2(?=[;!}])/gi,'$1:$2')
-      .replace(/(margin|padding):([0-9.a-z%]+)\s+([0-9.a-z%]+)\s+\2\s+\3(?=[;!}])/gi,'$1:$2 $3')
-      .replace(/(margin|padding):([0-9.a-z%]+)\s+([0-9.a-z%]+)\s+([0-9.a-z%]+)\s+\3(?=[;!}])/gi,'$1:$2 $3 $4')
+      .replace(/(margin|padding|gap|border-radius|inset):([0-9.a-z%]+)\s+\2(?=[;!}])/gi,'$1:$2')
+      .replace(/(margin|padding|inset):([0-9.a-z%]+)\s+([0-9.a-z%]+)\s+\2\s+\3(?=[;!}])/gi,'$1:$2 $3')
+      .replace(/(margin|padding|inset):([0-9.a-z%]+)\s+([0-9.a-z%]+)\s+([0-9.a-z%]+)\s+\3(?=[;!}])/gi,'$1:$2 $3 $4')
       .replace(/border-radius:9999?px(?=[;!}])/gi,'border-radius:99px')
       .replace(/box-shadow:0 0 0 0(?=[;!}])/gi,'box-shadow:none')
       .replace(/:white(?=[;!}])/gi,':#fff')

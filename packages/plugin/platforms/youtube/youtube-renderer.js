@@ -164,7 +164,7 @@
           if(!line){empty++;j++;if(empty>=2)break;continue;}
           if(YT_LIVE_HEADER.test(line) || YT_ANY_OTHER_HEADER.test(line) || YT_COMMENT_HEADER.test(line))break;
           empty = 0;
-          if(parseCnuiIllustTag(line)){
+          if(parseCnuiIllustTag(line, { allowLegacy: true })){
             streamFrames.push(renderCnuiStreamFrame(line,{platformId:'youtube',brandLabel:'YouTube LIVE',viewers:opts.viewers||'',title:'',ordinal:streamFrames.length}));
             found=true;j++;continue;
           }
@@ -286,7 +286,7 @@
         while(j < parts.length){
           const line = parts[j].trim();
           if(!line)break;
-          if(parseCnuiIllustTag(line)){
+          if(parseCnuiIllustTag(line, { allowLegacy: true })){
             thumbFrames.push(renderCnuiIllustSlot(line,{platformId:'youtube',layout:'inline',defaultRatio:'wide',ordinal:thumbFrames.length}));
             j++;
             continue;

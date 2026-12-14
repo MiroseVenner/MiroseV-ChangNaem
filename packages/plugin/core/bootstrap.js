@@ -18,6 +18,10 @@
     const initPerms=await requestAllCnuiPermissions('초기 설치 · 업데이트 권한 확인',{requireDbWrite:false,registerHandlers:true});
     if(typeof naiLoadAuth==='function'){try{await naiLoadAuth();}catch(error){console.warn('[CNUI NAI] Auth load skipped',error);}}
     if(typeof naiInitVault==='function'){try{await naiInitVault();}catch(error){console.warn('[CNUI NAI] Vault init skipped',error);}}
+    if(typeof cnuiNaiRuntimeEnabled==='function'&&cnuiNaiRuntimeEnabled()){
+      invalidateDisplayCache();
+      if(typeof naiTriggerChatRefresh==='function')naiTriggerChatRefresh().catch(()=>{});
+    }
     if(config.enabled && config.autoRuntimeCss){
       await applyRuntimeStyle();
     }

@@ -375,9 +375,21 @@
     return false;
   }
 
-  // Phase 6 (v0.7.0): ChangNaem-exclusive [🖼...] illustration slot parser & renderer helpers.
+  // Phase 6 (v0.7.0 → v0.9.1): ChangNaem-exclusive [🖼...] illustration slot parser & renderer helpers.
   // Uses the 🖼 delimiter so third-party illustration modules (Argon/Carbon) never clash.
+  // v0.9.1: description-only canonical slot keys, opt-in legacy [장면:]/[사진:] auto-upgrade,
+  // class-based slot/action hooks (RisuAI keeps classes with x-risu- prefix), vault hydration.
   const CNUI_ILLUST_TAG_RE = /[\[［]\s*🖼\uFE0F?\s*(삽화|장면|사진|짤방|방송화면|배경|이미지)(?:\s*\|\s*([^:\]］\r\n]+))?\s*[:：]\s*([\s\S]+?)\s*[\]］]/;
+  // Plain legacy visual tags (only honored when NAI runtime is ON and legacy auto-upgrade is allowed).
+  const CNUI_LEGACY_ILLUST_TAG_RE = /^[\[［]\s*(장면|사진|이미지|짤방|방송화면|화면|영상|배경|포스터|썸네일|앨범)(?:\s*\|\s*([^:\]］\r\n]+))?\s*[:：]\s*([\s\S]+?)\s*[\]］]$/i;
+  // Inline (non-anchored, single-line, no nested brackets) variant for response scanning.
+  const CNUI_LEGACY_ILLUST_SCAN_RE = /[\[［]\s*(?:장면|사진|이미지|짤방|방송화면|화면|영상|배경|포스터|썸네일|앨범)(?:\s*\|\s*[^:\[\]［］\r\n]+)?\s*[:：]\s*[^\[\]［］\r\n]+?\s*[\]］]/gi;
+  const CNUI_LEGACY_ILLUST_KIND_MAP = {
+    장면: '장면', 화면: '장면', 영상: '장면',
+    사진: '사진', 앨범: '사진',
+    이미지: '이미지', 포스터: '이미지', 썸네일: '이미지',
+    짤방: '짤방', 방송화면: '방송화면', 배경: '배경',
+  };
   const CNUI_ILLUST_RATIO_CLASS_MAP = {
     square: 'cnui-nai-ratio-square',
     tall: 'cnui-nai-ratio-tall',
@@ -397,6 +409,12 @@
       .replace(/'/g, '&#39;');
   }
 
+  // Class-token safe identifier (slot keys are already cnimg_[0-9a-f]; platform ids are ascii).
+  function _cnuiNaiClassId(val, fallback = 'general') {
+    const s = String(val ?? '').toLowerCase().replace(/[^a-z0-9_-]+/g, '');
+    return s || fallback;
+  }
+
   function cnuiIllustHash(str) {
     const s = String(str ?? '');
     let h = 0x811c9dc5;
@@ -407,11 +425,24 @@
     return (h >>> 0).toString(16).padStart(8, '0');
   }
 
+  function cnuiNormalizeIllustDesc(rawDesc) {
+    return String(rawDesc ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  }
+
+  // v0.9.1 canonical key: description-only so the response pipeline and every renderer
+  // compute the identical key regardless of platform aliases or ordinal drift.
+  // (platformId / ordinal kept in the signature for call-site compatibility.)
+  // eslint-disable-next-line no-unused-vars
   function cnuiIllustSlotKey(platformId, rawDesc, ordinal = 0) {
+    return 'cnimg_' + cnuiIllustHash(cnuiNormalizeIllustDesc(rawDesc));
+  }
+
+  // v0.9.0 key formula (platform|ordinal|desc) for backward lookup of existing vault logs.
+  function cnuiLegacyIllustSlotKey(platformId, rawDesc, ordinal = 0) {
     const pid = String(platformId || 'general').trim() || 'general';
     const ord = Number.isFinite(Number(ordinal)) ? Number(ordinal) : 0;
-    const desc = String(rawDesc ?? '').trim().slice(0, 160);
-    return 'cnimg_' + cnuiIllustHash(pid + '|' + ord + '|' + desc);
+    const desc = String(rawDesc ?? '').trim();
+    return 'cnimg_' + cnuiIllustHash(pid + '|' + ord + '|' + desc.slice(0, 160));
   }
 
   function _cnuiNormalizeIllustRatio(rawRatio) {
@@ -425,16 +456,40 @@
     return null;
   }
 
-  function parseCnuiIllustTag(rawTag) {
-    const src = String(rawTag ?? '');
-    if (!src || !src.includes('🖼')) return null;
-    const cleaned = cnuiUnwrapLine(src);
-    const m = CNUI_ILLUST_TAG_RE.exec(cleaned) || CNUI_ILLUST_TAG_RE.exec(src);
-    if (!m) return null;
+  function cnuiNaiRuntimeEnabled() {
+    return Boolean(
+      typeof config !== 'undefined'
+      && config?.nai?.enabled
+      && typeof naiHasActiveKey === 'function'
+      && naiHasActiveKey()
+    );
+  }
 
-    const kind = m[1];
-    const headerPipes = m[2] ? m[2].split('|') : [];
-    const bodyRaw = String(m[3] ?? '').trim();
+  // Legacy plain [장면:]/[사진:]... tags are upgraded only when NAI is active, the user did not
+  // opt out, and the Aux-Auto mode (which picks windows itself) is not selected.
+  function cnuiNaiShouldUpgradeLegacy() {
+    return Boolean(
+      cnuiNaiRuntimeEnabled()
+      && config?.nai?.autoUpgradeLegacyTags !== false
+      && (config?.nai?.promptMode || 'aux_convert') !== 'aux_auto'
+    );
+  }
+
+  // Reject non-descriptive legacy bodies: too short, URL/file/number, HTML, CBS macros, nested tags.
+  function _cnuiIsDescriptiveLegacyBody(body) {
+    const s = String(body ?? '').trim();
+    if (!s) return false;
+    if (s.includes('<') || s.includes('{{') || /[\[\]［］\r\n`]/.test(s)) return false;
+    if (s.replace(/\s+/g, '').length < 4) return false;
+    if (/^(?:https?:\/\/|www\.|data:|blob:|file:)/i.test(s)) return false;
+    if (/^[^\s|]+\.(?:png|jpe?g|webp|gif|avif|bmp|svg|mp4|webm|mov|mp3|wav|pdf|zip)(?:\s*\([^)]*\))?$/i.test(s)) return false;
+    if (/^[\d\s.,:;/%+\-×x()원개장명회분초]+$/i.test(s)) return false;
+    return true;
+  }
+
+  function _cnuiParseIllustParts(kind, headerRaw, bodyRaw, raw, legacy) {
+    const headerPipes = headerRaw ? String(headerRaw).split('|') : [];
+    const body = String(bodyRaw ?? '').trim();
 
     let ratioOverride = null;
     const characters = [];
@@ -471,9 +526,9 @@
 
     for (const hp of headerPipes) applyParam(hp);
 
-    let desc = bodyRaw;
-    if (bodyRaw.includes('|')) {
-      const segs = bodyRaw.split('|');
+    let desc = body;
+    if (body.includes('|')) {
+      const segs = body.split('|');
       const kept = [segs[0]];
       for (let i = 1; i < segs.length; i++) {
         if (!applyParam(segs[i])) kept.push(segs[i]);
@@ -488,17 +543,68 @@
       ratioOverride,
       characters,
       directPrompt,
-      raw: m[0],
+      raw,
+      legacy: !!legacy,
     };
   }
 
-  function cnuiNaiRuntimeEnabled() {
-    return Boolean(
-      typeof config !== 'undefined'
-      && config?.nai?.enabled
-      && typeof naiHasActiveKey === 'function'
-      && naiHasActiveKey()
-    );
+  function parseCnuiIllustTag(rawTag, { allowLegacy = false } = {}) {
+    const src = String(rawTag ?? '');
+    if (!src) return null;
+    if (src.includes('🖼')) {
+      const cleaned = cnuiUnwrapLine(src);
+      const m = CNUI_ILLUST_TAG_RE.exec(cleaned) || CNUI_ILLUST_TAG_RE.exec(src);
+      if (m) return _cnuiParseIllustParts(m[1], m[2], m[3], m[0], false);
+      return null;
+    }
+    if (!allowLegacy || !/[\[［]/.test(src) || !cnuiNaiShouldUpgradeLegacy()) return null;
+    const cleanedLegacy = cnuiUnwrapLine(src);
+    const lm = CNUI_LEGACY_ILLUST_TAG_RE.exec(cleanedLegacy);
+    if (!lm) return null;
+    if (lm[2] && /[\[\]［］<]|\{\{/.test(lm[2])) return null;
+    if (!_cnuiIsDescriptiveLegacyBody(lm[3])) return null;
+    const kind = CNUI_LEGACY_ILLUST_KIND_MAP[lm[1]] || '장면';
+    const parsed = _cnuiParseIllustParts(kind, lm[2], lm[3], lm[0], true);
+    if (!parsed || !_cnuiIsDescriptiveLegacyBody(parsed.desc)) return null;
+    parsed.legacyKind = lm[1];
+    return parsed;
+  }
+
+  // Inline scanning helpers for renderers that split body text around illustration tags.
+  // Upgrade OFF → identical to the explicit [🖼...] regex / '🖼' guard (behavior unchanged).
+  function cnuiIllustScanRe() {
+    if (!cnuiNaiShouldUpgradeLegacy()) return new RegExp(CNUI_ILLUST_TAG_RE.source, 'g');
+    return new RegExp(CNUI_ILLUST_TAG_RE.source + '|' + CNUI_LEGACY_ILLUST_SCAN_RE.source, 'gi');
+  }
+
+  function cnuiHasIllustCandidate(text) {
+    const s = String(text ?? '');
+    if (s.includes('🖼')) return true;
+    return /[\[［]\s*(?:장면|사진|이미지|짤방|방송화면|화면|영상|배경|포스터|썸네일|앨범)/.test(s) && cnuiNaiShouldUpgradeLegacy();
+  }
+
+  function _cnuiNaiLookupView(slotKey, legacyKey) {
+    if (typeof naiLookupSlotView !== 'function') return null;
+    const view = naiLookupSlotView(slotKey, legacyKey);
+    if (view && view.status && view.status !== 'idle') return view;
+    if (legacyKey && legacyKey !== slotKey) {
+      const lv = naiLookupSlotView(legacyKey);
+      if (lv && lv.status && lv.status !== 'idle') return lv;
+    }
+    return view;
+  }
+
+  function _cnuiNaiHydrate(slotKey) {
+    if (typeof naiScheduleSlotHydration === 'function') naiScheduleSlotHydration(slotKey);
+  }
+
+  function _cnuiNaiMetaHtml(kindLabel, desc, meta, actCls, slotKey) {
+    const styleLabel = meta && meta.styleName ? `<span class="cnui-nai-meta-kv">화풍: <b>${_cnuiNaiEsc(meta.styleName)}</b></span>` : '';
+    const seedLabel = (meta && meta.seed !== undefined && meta.seed !== null && meta.seed !== '')
+      ? `<span class="cnui-nai-meta-kv">시드: <b>${_cnuiNaiEsc(meta.seed)}</b></span>`
+      : '';
+    const descHtml = desc ? `<div class="cnui-nai-desc">${_cnuiNaiEsc(desc)}</div>` : '';
+    return `<details class="cnui-nai-meta"><summary class="cnui-nai-meta-sum"><span>삽화 정보 · ${_cnuiNaiEsc(kindLabel)}</span><span>열기</span></summary><div class="cnui-nai-meta-body"><div class="cnui-nai-meta-row">${styleLabel}${seedLabel}<span class="${actCls('regen')} is-subtle" data-cnui-img-action="regen" data-cnui-slot="${_cnuiNaiEsc(slotKey)}">재생성</span></div>${descHtml}</div></details>`;
   }
 
   function renderCnuiIllustSlot(rawTag, {
@@ -508,7 +614,8 @@
     ordinal = 0,
     fallbackHtml = null,
   } = {}) {
-    const parsed = parseCnuiIllustTag(rawTag);
+    // Callers decide whether a legacy tag is routed here; the parser re-checks the runtime gate.
+    const parsed = parseCnuiIllustTag(rawTag, { allowLegacy: true });
     if (!parsed) return '';
 
     if (!cnuiNaiRuntimeEnabled()) {
@@ -516,36 +623,47 @@
       return `<div class="cnui-nai-fallback"><span>${_cnuiNaiEsc(parsed.desc)}</span></div>`;
     }
 
-    const pid = String(platformId || 'general').trim() || 'general';
+    const pidRaw = String(platformId || 'general').trim() || 'general';
+    const pid = _cnuiNaiClassId(pidRaw);
     const ratioKey = parsed.ratioOverride || _cnuiNormalizeIllustRatio(defaultRatio) || 'mild_wide';
     const ratioCls = CNUI_ILLUST_RATIO_CLASS_MAP[ratioKey] || 'cnui-nai-ratio-mild-wide';
-    const slotKey = cnuiIllustSlotKey(pid, parsed.desc, ordinal);
-    const view = typeof naiLookupSlotView === 'function' ? naiLookupSlotView(slotKey) : null;
+    const slotKey = cnuiIllustSlotKey(pidRaw, parsed.desc, ordinal);
+    const legacyKey = cnuiLegacyIllustSlotKey(pidRaw, parsed.desc, ordinal);
+    const view = _cnuiNaiLookupView(slotKey, legacyKey);
+    const meta = (view && view.meta) ? view.meta : (view || {});
     const status = view?.status || 'idle';
+    const hookCls = `cnui-slot-${slotKey} cnui-plat-${pid} cnui-rk-${ratioKey}`;
     const attrs = `data-cnui-slot="${_cnuiNaiEsc(slotKey)}" data-cnui-platform="${_cnuiNaiEsc(pid)}" data-cnui-ratio="${_cnuiNaiEsc(ratioKey)}"`;
+    const actCls = (actType) => `cnui-nai-act cnui-act-${actType} cnui-act-slot-${slotKey} cnui-act-plat-${pid} cnui-act-ratio-${ratioKey}`;
 
     if (status === 'done' && view?.dataUri) {
       const imgHtml = `<img class="cnui-nai-img" src="${_cnuiNaiEsc(view.dataUri)}" alt="${_cnuiNaiEsc(parsed.desc)}" loading="lazy" decoding="async">`;
       if (layout === 'bg') {
-        return `<div class="cnui-nai-bg-layer" ${attrs}>${imgHtml}</div>`;
+        return `<div class="cnui-nai-bg-layer ${hookCls}" ${attrs}>${imgHtml}</div>`;
       }
-      const styleLabel = view.styleName ? `<span class="cnui-nai-meta-kv">화풍: <b>${_cnuiNaiEsc(view.styleName)}</b></span>` : '';
-      const seedLabel = (view.seed !== undefined && view.seed !== null && view.seed !== '')
-        ? `<span class="cnui-nai-meta-kv">시드: <b>${_cnuiNaiEsc(view.seed)}</b></span>`
-        : '';
-      const metaHtml = `<details class="cnui-nai-meta"><summary class="cnui-nai-meta-sum"><span>삽화 정보 · ${_cnuiNaiEsc(parsed.kind)}</span><span>열기</span></summary><div class="cnui-nai-meta-body"><div class="cnui-nai-meta-row">${styleLabel}${seedLabel}<span class="cnui-nai-act is-subtle" data-cnui-img-action="regen" data-cnui-slot="${_cnuiNaiEsc(slotKey)}">재생성</span></div><div class="cnui-nai-desc">${_cnuiNaiEsc(parsed.desc)}</div></div></details>`;
+      const metaHtml = _cnuiNaiMetaHtml(parsed.kind, parsed.desc, meta, actCls, slotKey);
       if (layout === 'frame') {
-        return `<div class="cnui-nai-frame ${ratioCls}" ${attrs}>${imgHtml}</div>${metaHtml}`;
+        return `<div class="cnui-nai-frame ${ratioCls} ${hookCls}" ${attrs}>${imgHtml}</div>${metaHtml}`;
       }
-      return `<figure class="cnui-nai-box" ${attrs}><div class="cnui-nai-frame ${ratioCls}">${imgHtml}</div>${metaHtml}</figure>`;
+      return `<figure class="cnui-nai-box ${hookCls}" ${attrs}><div class="cnui-nai-frame ${ratioCls} ${hookCls}" ${attrs}>${imgHtml}</div>${metaHtml}</figure>`;
+    }
+
+    if (status === 'stored' || (status === 'done' && !view?.dataUri)) {
+      // Image exists in the IndexedDB vault but not in memory yet → lazy hydrate, no generation.
+      _cnuiNaiHydrate(slotKey);
+      const label = '보관함 이미지 불러오는 중...';
+      if (layout === 'bg') {
+        return `<div class="cnui-nai-bg-layer is-placeholder ${hookCls}" ${attrs}><div class="cnui-nai-bg-status"><span>${label}</span></div></div>`;
+      }
+      return `<div class="cnui-nai-placeholder is-loading ${ratioCls} ${hookCls}" ${attrs}><div class="cnui-nai-status">${label}</div></div>`;
     }
 
     if (status === 'generating' || status === 'queued') {
       const label = status === 'generating' ? '삽화 생성 중...' : '삽화 생성 대기 중...';
       if (layout === 'bg') {
-        return `<div class="cnui-nai-bg-layer is-placeholder" ${attrs}><div class="cnui-nai-bg-status"><span>${label}</span></div></div>`;
+        return `<div class="cnui-nai-bg-layer is-placeholder ${hookCls}" ${attrs}><div class="cnui-nai-bg-status"><span>${label}</span></div></div>`;
       }
-      return `<div class="cnui-nai-placeholder is-loading ${ratioCls}" ${attrs}><div class="cnui-nai-status">${label}</div><div class="cnui-nai-desc">${_cnuiNaiEsc(parsed.desc)}</div></div>`;
+      return `<div class="cnui-nai-placeholder is-loading ${ratioCls} ${hookCls}" ${attrs}><div class="cnui-nai-status">${label}</div><div class="cnui-nai-desc">${_cnuiNaiEsc(parsed.desc)}</div></div>`;
     }
 
     const isError = status === 'error';
@@ -555,12 +673,12 @@
       ? (view?.error ? `생성 실패: ${view.error}` : '삽화 생성 실패')
       : (isLimit ? '턴당 자동 생성 한도 도달' : '삽화 생성 준비됨');
     const btnLabel = isError ? '다시 생성' : '이미지 생성';
-    const actHtml = `<span class="cnui-nai-act" data-cnui-img-action="gen" data-cnui-slot="${_cnuiNaiEsc(slotKey)}">${btnLabel}</span>`;
+    const actHtml = `<span class="${actCls('gen')}" data-cnui-img-action="gen" data-cnui-slot="${_cnuiNaiEsc(slotKey)}">${btnLabel}</span>`;
 
     if (layout === 'bg') {
-      return `<div class="cnui-nai-bg-layer is-placeholder" ${attrs}><div class="cnui-nai-bg-status"><span>${_cnuiNaiEsc(statusText)}</span>${actHtml}</div></div>`;
+      return `<div class="cnui-nai-bg-layer is-placeholder ${hookCls}" ${attrs}><div class="cnui-nai-bg-status"><span>${_cnuiNaiEsc(statusText)}</span>${actHtml}</div></div>`;
     }
-    return `<div class="cnui-nai-placeholder ${stateCls} ${ratioCls}" ${attrs}><div class="cnui-nai-status">${_cnuiNaiEsc(statusText)}</div><div class="cnui-nai-desc">${_cnuiNaiEsc(parsed.desc)}</div>${actHtml}</div>`;
+    return `<div class="cnui-nai-placeholder ${stateCls} ${ratioCls} ${hookCls}" ${attrs}><div class="cnui-nai-status">${_cnuiNaiEsc(statusText)}</div><div class="cnui-nai-desc">${_cnuiNaiEsc(parsed.desc)}</div>${actHtml}</div>`;
   }
 
   function renderCnuiStreamFrame(rawTag, {
@@ -570,7 +688,7 @@
     title = '',
     ordinal = 0,
   } = {}) {
-    const parsed = parseCnuiIllustTag(rawTag);
+    const parsed = parseCnuiIllustTag(rawTag, { allowLegacy: true });
     if (!parsed) return '';
     const brand = CNUI_ILLUST_BRANDS.has(platformId) ? platformId : 'general';
     const pillText = String(brandLabel || 'LIVE').trim() || 'LIVE';
@@ -590,28 +708,100 @@
     return `<div class="cnui-nai-stream-stage cnui-nai-brand-${brand}"><div class="cnui-nai-stream-viewport">${slotHtml}<div class="cnui-nai-stream-top"><span class="cnui-nai-live-pill">${_cnuiNaiEsc(pillText)}</span>${viewersHtml}</div></div><div class="cnui-nai-stream-bar"><span class="cnui-nai-stream-title">${_cnuiNaiEsc(barTitle)}</span><span class="cnui-nai-stream-prog"><span></span></span></div></div>`;
   }
 
-  function extractCnuiIllustTags(text) {
+  function extractCnuiIllustTags(text, { includeLegacy = false } = {}) {
     const raw = String(text ?? '');
-    if (!raw || !raw.includes('🖼')) return [];
+    if (!raw) return [];
+    const wantLegacy = !!includeLegacy && cnuiNaiShouldUpgradeLegacy();
+    if (!raw.includes('🖼') && !wantLegacy) return [];
     // Mask fenced code blocks with same-length spaces so indices stay exact.
     const masked = raw.replace(/```[\s\S]*?```/g, (m) => ' '.repeat(m.length));
-    const re = new RegExp(CNUI_ILLUST_TAG_RE.source, 'g');
-    const out = [];
-    let m;
-    while ((m = re.exec(masked))) {
-      const parsed = parseCnuiIllustTag(m[0]);
-      if (!parsed) continue;
-      out.push({
-        index: m.index,
-        end: m.index + m[0].length,
-        ordinal: out.length,
-        raw: parsed.raw,
-        kind: parsed.kind,
-        desc: parsed.desc,
-        ratioOverride: parsed.ratioOverride,
-        characters: parsed.characters,
-        directPrompt: parsed.directPrompt,
-      });
+    const found = [];
+    if (masked.includes('🖼')) {
+      const re = new RegExp(CNUI_ILLUST_TAG_RE.source, 'g');
+      let m;
+      while ((m = re.exec(masked))) {
+        const parsed = parseCnuiIllustTag(m[0]);
+        if (parsed) found.push({ index: m.index, end: m.index + m[0].length, parsed });
+      }
     }
-    return out;
+    if (wantLegacy) {
+      const lre = new RegExp(CNUI_LEGACY_ILLUST_SCAN_RE.source, 'gi');
+      let m;
+      while ((m = lre.exec(masked))) {
+        const start = m.index;
+        const end = start + m[0].length;
+        if (found.some((f) => start < f.end && end > f.index)) continue;
+        // Only standalone tag lines or feed/chat rows ("- 이름: ... [사진: ...]") — the contexts that
+        // renderers actually upgrade — so no Anlas is spent on tags that would never be displayed.
+        const ls = masked.lastIndexOf('\n', start - 1) + 1;
+        const leNl = masked.indexOf('\n', end);
+        const lineText = masked.slice(ls, leNl < 0 ? masked.length : leNl).trim();
+        const isStandalone = cnuiUnwrapLine(lineText) === cnuiUnwrapLine(m[0]);
+        if (!isStandalone && !/^-{1,2}\s/.test(lineText)) continue;
+        const parsed = parseCnuiIllustTag(m[0], { allowLegacy: true });
+        if (parsed) found.push({ index: start, end, parsed });
+      }
+      found.sort((a, b) => a.index - b.index);
+    }
+    return found.map((f, ordinal) => ({
+      index: f.index,
+      end: f.end,
+      ordinal,
+      raw: f.parsed.raw,
+      kind: f.parsed.kind,
+      desc: f.parsed.desc,
+      ratioOverride: f.parsed.ratioOverride,
+      characters: f.parsed.characters,
+      directPrompt: f.parsed.directPrompt,
+      legacy: !!f.parsed.legacy,
+    }));
+  }
+
+  // Aux-Auto mode: stable per-window key derived from the window's visible text signature.
+  function cnuiAutoWindowSlotKey(winTextOrHtml) {
+    const sig = String(winTextOrHtml ?? '')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 140);
+    return 'cnimg_auto_' + cnuiIllustHash(sig);
+  }
+
+  function renderCnuiAutoSlotByKey(slotKey, { platformId = 'general', defaultRatio = 'mild_wide' } = {}) {
+    if (!slotKey || typeof naiLookupSlotView !== 'function') return '';
+    const view = naiLookupSlotView(slotKey);
+    if (!view || !view.status || view.status === 'idle') return '';
+    const pid = _cnuiNaiClassId(platformId);
+    const meta = view.meta ? view.meta : view;
+    const ratioKey = _cnuiNormalizeIllustRatio(meta?.ratioKey) || _cnuiNormalizeIllustRatio(defaultRatio) || 'mild_wide';
+    const ratioCls = CNUI_ILLUST_RATIO_CLASS_MAP[ratioKey] || 'cnui-nai-ratio-mild-wide';
+    const hookCls = `cnui-slot-${slotKey} cnui-plat-${pid} cnui-rk-${ratioKey}`;
+    const attrs = `data-cnui-slot="${_cnuiNaiEsc(slotKey)}" data-cnui-platform="${_cnuiNaiEsc(pid)}" data-cnui-ratio="${_cnuiNaiEsc(ratioKey)}"`;
+    const actCls = (actType) => `cnui-nai-act cnui-act-${actType} cnui-act-slot-${slotKey} cnui-act-plat-${pid} cnui-act-ratio-${ratioKey}`;
+    const desc = String(meta?.desc || meta?.caption || '').trim();
+    const status = view.status;
+    let inner = '';
+
+    if (status === 'done' && view.dataUri) {
+      const imgHtml = `<img class="cnui-nai-img" src="${_cnuiNaiEsc(view.dataUri)}" alt="${_cnuiNaiEsc(desc || '자동 삽화')}" loading="lazy" decoding="async">`;
+      inner = `<div class="cnui-nai-frame ${ratioCls} ${hookCls}" ${attrs}>${imgHtml}</div>${_cnuiNaiMetaHtml('자동', desc, meta, actCls, slotKey)}`;
+    } else if (status === 'stored' || status === 'done') {
+      _cnuiNaiHydrate(slotKey);
+      inner = `<div class="cnui-nai-placeholder is-loading ${ratioCls} ${hookCls}" ${attrs}><div class="cnui-nai-status">보관함 이미지 불러오는 중...</div></div>`;
+    } else if (status === 'generating' || status === 'queued') {
+      const label = status === 'generating' ? '삽화 생성 중...' : '삽화 생성 대기 중...';
+      const descHtml = desc ? `<div class="cnui-nai-desc">${_cnuiNaiEsc(desc)}</div>` : '';
+      inner = `<div class="cnui-nai-placeholder is-loading ${ratioCls} ${hookCls}" ${attrs}><div class="cnui-nai-status">${label}</div>${descHtml}</div>`;
+    } else {
+      const isError = status === 'error';
+      const isLimit = status === 'skipped_limit';
+      const stateCls = isError ? 'is-error' : (isLimit ? 'is-limit' : '');
+      const statusText = isError
+        ? (view.error ? `생성 실패: ${view.error}` : '삽화 생성 실패')
+        : (isLimit ? '턴당 자동 생성 한도 도달' : '삽화 생성 준비됨');
+      const btnLabel = isError ? '다시 생성' : '이미지 생성';
+      const descHtml = desc ? `<div class="cnui-nai-desc">${_cnuiNaiEsc(desc)}</div>` : '';
+      inner = `<div class="cnui-nai-placeholder ${stateCls} ${ratioCls} ${hookCls}" ${attrs}><div class="cnui-nai-status">${_cnuiNaiEsc(statusText)}</div>${descHtml}<span class="${actCls('gen')}" data-cnui-img-action="gen" data-cnui-slot="${_cnuiNaiEsc(slotKey)}">${btnLabel}</span></div>`;
+    }
+    return `<div class="cnui-nai-auto-box">${inner}</div>`;
   }

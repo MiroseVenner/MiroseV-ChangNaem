@@ -249,7 +249,7 @@
     for (let idx = 0; idx < lines.length; idx++) {
       const t = String(lines[idx] ?? '').trim();
       if (!t) continue;
-      if (parseCnuiIllustTag(t)) {
+      if (parseCnuiIllustTag(t, { allowLegacy: true })) {
         const slot = renderCnuiIllustSlot(t, {
           platformId: 'mobileid',
           layout: 'inline',

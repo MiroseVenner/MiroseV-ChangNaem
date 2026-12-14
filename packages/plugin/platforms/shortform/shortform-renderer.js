@@ -71,7 +71,7 @@
     for (const raw of bodyLines) {
       const s = raw.trim();
       if (!s) continue;
-      if (parseCnuiIllustTag(s)) {
+      if (parseCnuiIllustTag(s, { allowLegacy: true })) {
         const slotHtml = renderCnuiIllustSlot(s, {
           platformId: meta.cfgKey,
           layout: 'bg',
@@ -191,7 +191,7 @@
     if (typeof text !== 'string' || !/[\[［]/.test(text) || !SF_QUICK_RE.test(text)) return text;
     const lines = text.replace(/\r\n?/g, '\n').match(/[^\n]*\n|[^\n]+$/g) || [];
     const out = [];
-    const isSfRow = s => /^--?\s+/.test(s) || /^\[(?:영상|장면|설명|화면|클립|자막|캡션|대사|Scene|Video|Subtitle|Caption)\s*[:：]/i.test(s) || !!parseCnuiIllustTag(s);
+    const isSfRow = s => /^--?\s+/.test(s) || /^\[(?:영상|장면|설명|화면|클립|자막|캡션|대사|Scene|Video|Subtitle|Caption)\s*[:：]/i.test(s) || !!parseCnuiIllustTag(s, { allowLegacy: true });
     for (let i = 0; i < lines.length;) {
       const meta = parseShortformHeader(lines[i]);
       if (!meta || !enabled('streaming', meta.cfgKey)) {

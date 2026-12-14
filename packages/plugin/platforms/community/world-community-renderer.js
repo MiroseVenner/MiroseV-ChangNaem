@@ -61,11 +61,12 @@
       const joined = buf.join('\n');
       buf = [];
       const fmt = mode === '4chan' ? wcFormat4chanBody : mode === 'achan' ? wcFormatAchanBody : wcHighlight;
-      if (joined.includes('🖼') && typeof CNUI_ILLUST_TAG_RE !== 'undefined') {
+      if (cnuiHasIllustCandidate(joined) && typeof CNUI_ILLUST_TAG_RE !== 'undefined') {
         out.push(formatWithForeignEmbeds(joined, seg => {
-          const re = new RegExp(CNUI_ILLUST_TAG_RE.source, 'g');
+          const re = cnuiIllustScanRe();
           let cur = 0, acc = '', m;
           while ((m = re.exec(seg))) {
+            if (!m[0].includes('🖼') && !parseCnuiIllustTag(m[0], { allowLegacy: true })) continue;
             if (m.index > cur) acc += fmt(seg.slice(cur, m.index), query);
             acc += renderCnuiIllustSlot(m[0], { platformId, layout: 'inline', defaultRatio: 'mild_wide', ordinal: ord++ });
             cur = m.index + m[0].length;
@@ -79,7 +80,7 @@
     };
     for (const ln of lines) {
       const t = ln.trim();
-      if (parseCnuiIllustTag(t)) {
+      if (parseCnuiIllustTag(t, { allowLegacy: true })) {
         flushBuf();
         out.push(renderCnuiIllustSlot(t, { platformId, layout: 'inline', defaultRatio: 'mild_wide', ordinal: ord++ }));
       } else {

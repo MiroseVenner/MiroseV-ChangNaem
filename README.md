@@ -6,11 +6,11 @@
   <img src="assets/brand/brand-logo.jpg" alt="MiroseV Emblem" width="112" style="border-radius: 50%;">
 </p>
 
-<h1 align="center">창냄 (ChangNaem) 베타 테스트 v0.9.0 for RisuAI</h1>
+<h1 align="center">창냄 (ChangNaem) 베타 테스트 v0.9.2 for RisuAI</h1>
 
 <p align="center">
   <strong>by <a href="https://github.com/MiroseVenner/">MiroseV</a> (Mirose Venner, The Gardener of the Poisoned Labyrinth)</strong><br>
-  RisuAI · PocketRisu 채팅 안에 70여 종의 PC·모바일 디스플레이 창과 NovelAI V5 / V4.5 삽화 생성 엔진을 경량 Zero-Lag UI로 구현하는 통합 플러그인 (<code>v0.9.0 베타 테스트</code> · <code>v0.1.9.3 → v0.9.0</code> 누적 8개 버전 통합)
+  RisuAI · PocketRisu 채팅 안에 70여 종의 PC·모바일 디스플레이 창과 NovelAI V5 / V4.5 삽화 생성 엔진을 경량 Zero-Lag UI로 구현하는 통합 플러그인 (<code>v0.9.2 베타 테스트</code> · <code>v0.1.9.3 → v0.9.2</code> 누적 10개 버전 통합 · 업데이트 후 <strong>로어북 동기화 필수</strong>)
 </p>
 
 ---

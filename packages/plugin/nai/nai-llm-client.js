@@ -304,14 +304,15 @@
 
   function naiBuildAuxConvertPrompt({ slots = [], recentMessages = [], botCharacters = [] } = {}) {
     const system =
-      'You are an expert NovelAI V5 Danbooru prompt engineer for an in-chat UI plugin.\n' +
-      'Convert each requested image slot description into concise, high-signal English Danbooru tags suitable for NovelAI Diffusion V5.\n' +
+      'You are an expert NovelAI Diffusion V5 Danbooru prompt engineer for the ChangNaem in-chat UI plugin.\n' +
+      'Translate each Korean/mixed image slot description into high-quality English Danbooru tags combined with concise NovelAI V5 natural descriptive phrases.\n' +
       'Rules:\n' +
-      '1. Output ONLY a valid JSON array. No markdown commentary outside JSON.\n' +
+      '1. Output ONLY a valid JSON array. No markdown code fences or commentary outside JSON.\n' +
       '2. Each element must have: {"slotKey": string, "prompt": string, "negative": string, "characters": string[], "charCaptions": [{"char_caption": string, "x": number, "y": number}], "ratioHint": "square"|"portrait"|"tall"|"mild_wide"|"wide"}.\n' +
-      '3. NEVER include UI, browser frame, smartphone bezel, chat box, watermark, text, or HUD tags in the positive prompt.\n' +
-      '4. Do NOT include quality/artist style boilerplate (the user style preset is applied separately). Focus strictly on subject, pose, expression, clothing, camera framing, lighting, and background.\n' +
-      '5. If known characters appear, include their canonical appearance tags and list their names in "characters".';
+      '3. Faithfully translate Korean details of camera angle/framing (e.g. POV, close-up, from above, wide shot, Dutch angle), subject count, pose/action, facial expression/gaze, outfit/accessories, lighting/atmosphere, and indoor/outdoor setting into precise NovelAI V5 Danbooru tags + natural English phrases.\n' +
+      '4. STRICTLY FORBIDDEN in "prompt": NEVER include any UI, chat overlay, comment box, browser window, smartphone bezel/frame, HUD, status bar, text, subtitles, logos, watermarks, username tags, or split-screen interface elements (ChangNaem renders the platform UI frame around the pure illustration).\n' +
+      '5. Do NOT add artist/quality boilerplate tags (the user style preset is applied separately).\n' +
+      '6. If known characters from [Known Characters] appear, weave their canonical appearance tags into "prompt" (and "charCaptions" when multi-character) and list their exact names in "characters".';
 
     const slotLines = (Array.isArray(slots) ? slots : []).map((s, i) => {
       return `${i + 1}. slotKey=${JSON.stringify(s.slotKey || ('slot_' + i))} | platform=${s.platform || 'default'} | caption=${JSON.stringify(String(s.caption || s.rawPrompt || '').slice(0, 320))}`;
@@ -321,7 +322,7 @@
       `[Known Characters]\n${naiFormatBotCharactersContext(botCharacters)}\n\n` +
       `[Recent Context]\n${naiFormatRecentMessages(recentMessages)}\n\n` +
       `[Slots To Convert]\n${slotLines || '(none)'}\n\n` +
-      'Return ONLY the JSON array matching every slotKey above.';
+      'Return ONLY the JSON array matching every exact slotKey above.';
 
     return [
       { role: 'system', content: system },
@@ -329,22 +330,33 @@
     ];
   }
 
-  function naiBuildAuxAutoPrompt({ responseText = '', recentMessages = [], botCharacters = [], maxSlots = 2 } = {}) {
-    const cap = Math.max(1, Math.min(6, Number(maxSlots) || 2));
+  function naiBuildAuxAutoPrompt({ windows = [], responseText = '', recentMessages = [], botCharacters = [], maxSlots = 4 } = {}) {
+    const cap = Math.max(1, Math.min(6, Number(maxSlots) || 4));
+    const winList = Array.isArray(windows) ? windows : [];
+    const windowLines = winList.map((w, i) => {
+      const sk = String(w?.slotKey || '').trim();
+      const plat = String(w?.platform || w?.platformId || 'general').trim();
+      const sum = String(w?.summary || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+      return `${i + 1}. slotKey=${JSON.stringify(sk)} | platform=${plat} | summary=${JSON.stringify(sum)}`;
+    }).join('\n');
+
     const system =
-      'You are an expert NovelAI V5 illustration director for an in-chat UI plugin.\n' +
-      `Inspect the latest assistant response and select up to ${cap} visual moments (e.g., social posts, thumbnails, selfies, scenes) that would benefit from an embedded illustration.\n` +
+      'You are an expert NovelAI Diffusion V5 illustration director and Danbooru prompt engineer for the ChangNaem in-chat UI plugin.\n' +
+      `Inspect the detected ChangNaem windows in [WINDOWS] and pick ONLY the windows (0 to ${cap}) where an embedded illustration genuinely improves visual immersion (e.g., live stream broadcast scenes, shortform video moments, SNS photo posts, lockscreen wallpapers, CCTV/TV news feeds, messenger photos, or vivid community meme/photo posts). Skip pure text lists, tables, or mundane system/text windows where an image adds no value.\n` +
       'Rules:\n' +
-      '1. Output ONLY a valid JSON array (empty [] if no image is needed).\n' +
-      '2. Each element must have: {"targetHint": string, "prompt": string, "negative": string, "characters": string[], "charCaptions": [{"char_caption": string, "x": number, "y": number}], "ratioHint": "square"|"portrait"|"tall"|"mild_wide"|"wide"}.\n' +
-      '3. NEVER include UI, website, smartphone frame, text, or watermark tags in the positive prompt.\n' +
-      '4. Do NOT include artist/quality boilerplate (style preset is appended automatically).';
+      '1. Output ONLY a valid JSON array (return [] if 0 windows need an image). No markdown commentary outside JSON.\n' +
+      '2. Each element MUST have: {"slotKey":"cnimg_auto_...","prompt":"english danbooru tags","negative":"extra negative tags","characters":["name"],"ratioHint":"wide|tall|square|mild_wide|portrait","caption":"짧은 한국어 장면 요약"}.\n' +
+      '3. You MUST copy the EXACT "slotKey" string from [WINDOWS]. Never invent or alter a slotKey.\n' +
+      '4. In "prompt", write rich NovelAI V5 English Danbooru tags + natural phrases describing camera angle, pose, expression, outfit, lighting, and setting.\n' +
+      '5. STRICTLY FORBIDDEN in "prompt": NEVER include UI, chat, text, subtitles, logos, watermarks, HUD, browser/smartphone frames, or interface elements.\n' +
+      '6. Do NOT include artist/quality boilerplate (style preset is appended automatically). If known characters appear, include their canonical appearance tags and list their names in "characters".';
 
     const user =
       `[Known Characters]\n${naiFormatBotCharactersContext(botCharacters)}\n\n` +
       `[Recent Context]\n${naiFormatRecentMessages(recentMessages)}\n\n` +
+      `[WINDOWS]\n${windowLines || '(none)'}\n\n` +
       `[Latest Response]\n${String(responseText || '').slice(0, 2400)}\n\n` +
-      `Return ONLY a JSON array of at most ${cap} items.`;
+      `Select 0 to ${cap} windows from [WINDOWS] and return ONLY the JSON array using their exact slotKey values.`;
 
     return [
       { role: 'system', content: system },

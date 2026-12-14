@@ -8,6 +8,9 @@
 
   const naiMemoryLru = new Map();
   const naiSlotRuntimeStates = new Map();
+  const inflightHydration = new Set();
+  const naiHydrationMissSet = new Set();
+  const naiLegacyKeyAlias = new Map();
   let naiRenderVersion = 0;
   let naiLogsCache = [];
   let naiVaultInitialized = false;
@@ -60,16 +63,26 @@
     naiBumpRenderVersion();
   }
 
-  function naiLookupSlotView(slotKey) {
-    if (!slotKey) return { status: 'idle', dataUri: '', error: '', meta: null };
-    const cached = naiLruGet(slotKey);
-    const rt = naiSlotRuntimeStates.get(slotKey);
+  function _naiMergeSlotMeta(logHit, cacheOrMeta, rtMeta) {
+    if (!logHit && !cacheOrMeta && !rtMeta) return null;
+    return {
+      ...(logHit || {}),
+      ...(cacheOrMeta || {}),
+      ...(rtMeta || {})
+    };
+  }
+
+  function _naiLookupSingleKey(key) {
+    if (!key) return { status: 'idle', dataUri: '', error: '', meta: null };
+    const cached = naiLruGet(key);
+    const rt = naiSlotRuntimeStates.get(key);
+    const logHit = naiLogsCache.find((l) => l && l.slotKey === key) || null;
     if (rt && rt.status && rt.status !== 'done') {
       return {
         status: rt.status,
         dataUri: rt.dataUri || (cached ? cached.dataUri : ''),
         error: rt.error || '',
-        meta: rt.meta || (cached || null)
+        meta: _naiMergeSlotMeta(logHit, cached, rt.meta)
       };
     }
     if (cached && cached.dataUri) {
@@ -77,7 +90,7 @@
         status: 'done',
         dataUri: cached.dataUri,
         error: '',
-        meta: cached
+        meta: _naiMergeSlotMeta(logHit, cached, rt ? rt.meta : null)
       };
     }
     if (rt) {
@@ -85,17 +98,30 @@
         status: rt.status || 'idle',
         dataUri: rt.dataUri || '',
         error: rt.error || '',
-        meta: rt.meta || null
+        meta: _naiMergeSlotMeta(logHit, null, rt.meta)
       };
     }
-    const logHit = naiLogsCache.find((l) => l && l.slotKey === slotKey);
-    if (logHit) {
+    if (logHit && !naiHydrationMissSet.has(key)) {
       return {
         status: 'stored',
         dataUri: '',
         error: '',
         meta: logHit
       };
+    }
+    return { status: 'idle', dataUri: '', error: '', meta: null };
+  }
+
+  function naiLookupSlotView(slotKey, legacyKey = '') {
+    if (!slotKey) return { status: 'idle', dataUri: '', error: '', meta: null };
+    const primary = _naiLookupSingleKey(slotKey);
+    if (primary.status !== 'idle') return primary;
+    if (legacyKey && legacyKey !== slotKey) {
+      const fallback = _naiLookupSingleKey(legacyKey);
+      if (fallback.status !== 'idle') {
+        naiLegacyKeyAlias.set(slotKey, legacyKey);
+        return fallback;
+      }
     }
     return { status: 'idle', dataUri: '', error: '', meta: null };
   }
@@ -161,6 +187,66 @@
     }
   }
 
+  async function naiPrewarmMemoryLru(db) {
+    if (!db) return 0;
+    const targetKeys = [];
+    const seen = new Set();
+    for (const l of naiLogsCache) {
+      const sk = l && l.slotKey ? String(l.slotKey) : '';
+      if (sk && !seen.has(sk)) {
+        seen.add(sk);
+        targetKeys.push(sk);
+        if (targetKeys.length >= NAI_LRU_MAX) break;
+      }
+    }
+    if (targetKeys.length < NAI_LRU_MAX) {
+      const allKeys = await naiIdbOp('images', 'readonly', (store) => (
+        typeof store.getAllKeys === 'function' ? store.getAllKeys() : null
+      ));
+      if (Array.isArray(allKeys)) {
+        for (let i = allKeys.length - 1; i >= 0 && targetKeys.length < NAI_LRU_MAX; i--) {
+          const sk = allKeys[i] ? String(allKeys[i]) : '';
+          if (sk && !seen.has(sk)) {
+            seen.add(sk);
+            targetKeys.push(sk);
+          }
+        }
+      }
+    }
+    if (!targetKeys.length) return 0;
+
+    // Fetch up to NAI_LRU_MAX records in a single readonly transaction (oldest->newest for MRU order).
+    const orderedKeys = targetKeys.slice(0, NAI_LRU_MAX).reverse();
+    const records = await new Promise((resolve) => {
+      try {
+        const tx = db.transaction('images', 'readonly');
+        const store = tx.objectStore('images');
+        const out = [];
+        for (const sk of orderedKeys) {
+          const req = store.get(sk);
+          req.onsuccess = () => {
+            if (req.result && req.result.dataUri) out.push(req.result);
+          };
+        }
+        tx.oncomplete = () => resolve(out);
+        tx.onerror = () => resolve(out);
+      } catch {
+        resolve([]);
+      }
+    });
+
+    let hydrated = 0;
+    for (const rec of records) {
+      if (!rec || !rec.slotKey || !rec.dataUri) continue;
+      const logHit = naiLogsCache.find((l) => l && l.slotKey === rec.slotKey) || null;
+      const enriched = logHit ? { ...logHit, ...rec, dataUri: rec.dataUri } : rec;
+      naiLruSet(rec.slotKey, enriched);
+      hydrated += 1;
+    }
+    if (hydrated > 0) naiBumpRenderVersion();
+    return hydrated;
+  }
+
   async function naiInitVault() {
     if (naiVaultInitialized) return { ok: true, count: naiLogsCache.length };
     try {
@@ -176,9 +262,10 @@
     } catch (err) {
       console.warn('[CNUI NAI] Failed to load logs from pluginStorage', err);
     }
-    await naiOpenIdb();
+    const db = await naiOpenIdb();
+    const hydrated = await naiPrewarmMemoryLru(db);
     naiVaultInitialized = true;
-    return { ok: true, count: naiLogsCache.length };
+    return { ok: true, count: naiLogsCache.length, hydrated };
   }
 
   async function naiTrySaveToHostVault(record, bytes) {
@@ -256,12 +343,17 @@
 
     const hostRes = await naiTrySaveToHostVault({ ...record, id, slotKey, format }, bytes);
 
+    const styleName = String(record.styleName || '');
+    const desc = String(record.desc || '');
+    const ratioKey = String(record.ratioKey || '');
+
     const logEntry = {
       id,
       slotKey,
       ts: Number(record.ts) || Date.now(),
       modelKey: String(record.modelKey || 'NAID5F'),
       styleId: String(record.styleId || ''),
+      styleName,
       prompt: String(record.prompt || ''),
       negative: String(record.negative || ''),
       width: Number(record.width) || 0,
@@ -271,6 +363,8 @@
       mime,
       byteLength,
       platform: String(record.platform || ''),
+      desc,
+      ratioKey,
       characters: Array.isArray(record.characters) ? record.characters.slice(0, 8) : [],
       backend: hostRes.backend,
       inlayId: hostRes.inlayId,
@@ -286,9 +380,18 @@
       format,
       byteLength,
       width: logEntry.width,
-      height: logEntry.height
+      height: logEntry.height,
+      modelKey: logEntry.modelKey,
+      styleId: logEntry.styleId,
+      styleName,
+      seed: logEntry.seed,
+      platform: logEntry.platform,
+      desc,
+      ratioKey,
+      prompt: logEntry.prompt
     };
 
+    naiHydrationMissSet.delete(slotKey);
     naiLruSet(slotKey, cacheItem);
     naiSetSlotRuntimeState(slotKey, { status: 'done', dataUri: cacheItem.dataUri, error: '', meta: logEntry });
 
@@ -297,17 +400,7 @@
     await naiPersistLogsMeta();
 
     // Persist image payload & log in IndexedDB
-    await naiIdbOp('images', 'readwrite', (store) => store.put({
-      slotKey,
-      id,
-      ts: logEntry.ts,
-      dataUri: cacheItem.dataUri,
-      mime,
-      format,
-      byteLength,
-      width: logEntry.width,
-      height: logEntry.height
-    }));
+    await naiIdbOp('images', 'readwrite', (store) => store.put(cacheItem));
     await naiIdbOp('logs', 'readwrite', (store) => store.put(logEntry));
 
     return logEntry;
@@ -320,14 +413,28 @@
     const hit = naiLruGet(slotKey);
     if (hit && hit.dataUri) return hit;
 
-    const idbRec = await naiIdbOp('images', 'readonly', (store) => store.get(slotKey));
-    if (idbRec && idbRec.dataUri) {
-      naiLruSet(slotKey, idbRec);
-      naiSetSlotRuntimeState(slotKey, { status: 'done', dataUri: idbRec.dataUri, error: '', meta: idbRec });
-      return idbRec;
+    const aliasKey = naiLegacyKeyAlias.get(slotKey) || '';
+    if (aliasKey) {
+      const aliasHit = naiLruGet(aliasKey);
+      if (aliasHit && aliasHit.dataUri) {
+        naiLruSet(slotKey, aliasHit);
+        return aliasHit;
+      }
     }
 
-    const logHit = naiLogsCache.find((l) => l && l.slotKey === slotKey);
+    let idbRec = await naiIdbOp('images', 'readonly', (store) => store.get(slotKey));
+    if ((!idbRec || !idbRec.dataUri) && aliasKey) {
+      idbRec = await naiIdbOp('images', 'readonly', (store) => store.get(aliasKey));
+    }
+    const logHit = naiLogsCache.find((l) => l && (l.slotKey === slotKey || (aliasKey && l.slotKey === aliasKey))) || null;
+    if (idbRec && idbRec.dataUri) {
+      const enriched = logHit ? { ...logHit, ...idbRec, slotKey, dataUri: idbRec.dataUri } : { ...idbRec, slotKey };
+      naiHydrationMissSet.delete(slotKey);
+      naiLruSet(slotKey, enriched);
+      naiSetSlotRuntimeState(slotKey, { status: 'done', dataUri: enriched.dataUri, error: '', meta: enriched });
+      return enriched;
+    }
+
     if (logHit && logHit.inlayId && API && typeof API.getInlay === 'function') {
       try {
         const inlayData = await API.getInlay(logHit.inlayId);
@@ -339,6 +446,7 @@
         }
         if (dataUri) {
           const item = {
+            ...logHit,
             id: logHit.id,
             slotKey,
             ts: logHit.ts,
@@ -347,10 +455,14 @@
             format: logHit.format || 'webp',
             byteLength: logHit.byteLength || 0,
             width: logHit.width || 0,
-            height: logHit.height || 0
+            height: logHit.height || 0,
+            styleName: String(logHit.styleName || ''),
+            desc: String(logHit.desc || ''),
+            ratioKey: String(logHit.ratioKey || '')
           };
+          naiHydrationMissSet.delete(slotKey);
           naiLruSet(slotKey, item);
-          naiSetSlotRuntimeState(slotKey, { status: 'done', dataUri, error: '', meta: logHit });
+          naiSetSlotRuntimeState(slotKey, { status: 'done', dataUri, error: '', meta: item });
           return item;
         }
       } catch (err) {
@@ -359,6 +471,30 @@
     }
 
     return null;
+  }
+
+  function naiScheduleSlotHydration(slotKey) {
+    if (!slotKey || inflightHydration.has(slotKey)) return;
+    inflightHydration.add(slotKey);
+    (async () => {
+      try {
+        const loaded = await naiLoadSlotImage(slotKey);
+        if (loaded && loaded.dataUri) {
+          if (typeof invalidateDisplayCache === 'function') invalidateDisplayCache();
+          if (typeof naiTriggerChatRefresh === 'function') await naiTriggerChatRefresh();
+        } else {
+          naiHydrationMissSet.add(slotKey);
+          const aliasKey = naiLegacyKeyAlias.get(slotKey);
+          if (aliasKey) naiHydrationMissSet.add(aliasKey);
+          naiBumpRenderVersion();
+          if (typeof invalidateDisplayCache === 'function') invalidateDisplayCache();
+        }
+      } catch (err) {
+        console.warn('[CNUI NAI] Slot hydration failed', slotKey, err);
+      } finally {
+        inflightHydration.delete(slotKey);
+      }
+    })();
   }
 
   function naiListLogs(filter = {}) {
@@ -375,6 +511,8 @@
         if (q) {
           items = items.filter((l) =>
             String(l.prompt || '').toLowerCase().includes(q) ||
+            String(l.desc || '').toLowerCase().includes(q) ||
+            String(l.styleName || '').toLowerCase().includes(q) ||
             String(l.platform || '').toLowerCase().includes(q) ||
             (Array.isArray(l.characters) && l.characters.some((c) => String(c).toLowerCase().includes(q)))
           );
@@ -464,6 +602,7 @@
       ts: l.ts,
       modelKey: l.modelKey,
       styleId: l.styleId,
+      styleName: l.styleName || '',
       prompt: l.prompt,
       negative: l.negative,
       width: l.width,
@@ -472,6 +611,8 @@
       format: l.format,
       byteLength: l.byteLength,
       platform: l.platform,
+      desc: l.desc || '',
+      ratioKey: l.ratioKey || '',
       characters: l.characters,
       backend: l.backend
     }));

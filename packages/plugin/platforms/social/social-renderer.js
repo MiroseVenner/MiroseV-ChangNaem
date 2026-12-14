@@ -44,9 +44,10 @@
     const renderedParts = parts.map(p => {
       if(p.embed) return p.text;
       let text = p.text;
-      if(text.includes('🖼') && typeof CNUI_ILLUST_TAG_RE !== 'undefined'){
-        const re = new RegExp(CNUI_ILLUST_TAG_RE.source, 'g');
+      if(cnuiHasIllustCandidate(text) && typeof CNUI_ILLUST_TAG_RE !== 'undefined'){
+        const re = cnuiIllustScanRe();
         text = text.replace(re, (whole)=>{
+          if(!whole.includes('🖼') && !parseCnuiIllustTag(whole, { allowLegacy: true })) return whole;
           const ord = ordRef ? ordRef.n++ : naiSlots.length;
           naiSlots.push(renderCnuiIllustSlot(whole, {
             platformId,
@@ -227,7 +228,7 @@
       while(j < lines.length){
         const cur = lines[j].trim();
         if(!cur)break;
-        if(items.length && parseCnuiIllustTag(cur)){
+        if(items.length && parseCnuiIllustTag(cur, { allowLegacy: true })){
           items[items.length - 1].body += '\n' + cur;
           j++;
           continue;

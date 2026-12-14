@@ -206,7 +206,7 @@
           if(!line){empty++;j++;if(empty>=2)break;continue;}
           if(chHeader(line) || /^\[(?:SOOP|숲|트위치|Twitch|YouTube|유튜브|Kick|TikTok)\s+(?:방송|Live|라이브)/i.test(line))break;
           if(empty>=2)break;empty=0;
-          if(parseCnuiIllustTag(line)){
+          if(parseCnuiIllustTag(line, { allowLegacy: true })){
             streamFrames.push(renderCnuiStreamFrame(line,{platformId:allowGeneral?'general':'chzzk',brandLabel:allowGeneral?'LIVE':'CHZZK',viewers:'',title:'',ordinal:streamFrames.length}));
             found=true;j++;continue;
           }
@@ -465,7 +465,7 @@
           if(!line){empty++;j++;if(empty>=2)break;continue;}
           if(empty>=2||SOOP_CHAT_HEADER.test(line)||CHZZK_CHAT_HEADER.test(line)||/^\[(?:트위치|Twitch|유튜브|YouTube|Kick|TikTok)\s+(?:방송|Live)/i.test(line))break;
           empty=0;
-          if(parseCnuiIllustTag(line)){
+          if(parseCnuiIllustTag(line, { allowLegacy: true })){
             streamFrames.push(renderCnuiStreamFrame(line,{platformId:'soop',brandLabel:'SOOP',viewers:'',title:theme?.[0]||'',ordinal:streamFrames.length}));
             found=true;j++;continue;
           }
@@ -726,7 +726,7 @@
           if(!item){blanks++;j++;if(blanks>=2)break;continue;}
           if(blanks>=2||TW_HEADER.test(item)||/^\[(?:치지직|CHZZK|SOOP|숲|아프리카|일반|가상|유튜브|YouTube|Kick|TikTok)\s+(?:방송|Live|라이브)/i.test(item))break;
           blanks=0;
-          if(parseCnuiIllustTag(item)){
+          if(parseCnuiIllustTag(item, { allowLegacy: true })){
             streamFrames.push(renderCnuiStreamFrame(item,{platformId:'twitch',brandLabel:'Twitch',viewers:'',title:'',ordinal:streamFrames.length}));
             found=true;j++;continue;
           }
@@ -1103,7 +1103,7 @@
 
   function repairRow(line, type){
     const raw=cnuiUnwrapLine(line);
-    if(type==='stream' && (isChatLine(raw)||isNotice(raw)||special(raw)||parseCnuiIllustTag(raw)))return raw;
+    if(type==='stream' && (isChatLine(raw)||isNotice(raw)||special(raw)||parseCnuiIllustTag(raw, { allowLegacy: true })))return raw;
     if(type==='messenger' && /^\[(?:날짜|구분|Date|시스템|안내|알림|System|답장|Reply|사진|이미지|Photo|Image|스티커|이모티콘|Sticker)\s*:/i.test(raw))return raw;
     const bullet=/^(--?|[−–—*+•●◦]|\d{1,3}[.)])[ \t]+(.+)$/.exec(raw);
     if(!bullet || (bullet[1]==='--' && type!=='social'))return null;

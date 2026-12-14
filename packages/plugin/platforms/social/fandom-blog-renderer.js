@@ -109,15 +109,19 @@
     };
     for (const ln of lines) {
       const t = ln.trim();
-      if (parseCnuiIllustTag(t)) {
+      if (parseCnuiIllustTag(t, { allowLegacy: true })) {
         flush();
         out.push(renderSlot(t));
         continue;
       }
-      if (t.includes('🖼') && typeof CNUI_ILLUST_TAG_RE !== 'undefined') {
-        const re = new RegExp(CNUI_ILLUST_TAG_RE.source, 'g');
+      if (cnuiHasIllustCandidate(t) && typeof CNUI_ILLUST_TAG_RE !== 'undefined') {
+        const re = cnuiIllustScanRe();
         const slots = [];
-        const stripped = t.replace(re, (whole) => { slots.push(renderSlot(whole)); return ''; }).trim();
+        const stripped = t.replace(re, (whole) => {
+          if (!whole.includes('🖼') && !parseCnuiIllustTag(whole, { allowLegacy: true })) return whole;
+          slots.push(renderSlot(whole));
+          return '';
+        }).trim();
         if (slots.length) {
           if (stripped) textBuf.push(stripped);
           flush();
@@ -164,7 +168,7 @@
       const m = /^(--?)\s+([^:：\r\n]+?)\s*[:：]\s*(.*)$/.exec(t);
       if (m) {
         items.push({ reply: m[1] === '--', author: m[2].trim(), body: m[3].trim() });
-      } else if (items.length && (/^\[(?:사진|이미지|영상|인용|일러스트|만화)\s*[:：]/.test(t) || parseCnuiIllustTag(t))) {
+      } else if (items.length && (/^\[(?:사진|이미지|영상|인용|일러스트|만화)\s*[:：]/.test(t) || parseCnuiIllustTag(t, { allowLegacy: true }))) {
         items[items.length - 1].body += '\n' + t;
       } else if (items.length) {
         items[items.length - 1].body += '\n' + t;
@@ -443,7 +447,7 @@
         if (isAnyCnuiBlockBoundary(cur) || FB_OTHER_HEADER_RE.test(unwrapped)) break;
 
         if (isFeed) {
-          const isFeedLine = /^--?\s+[^:：\r\n]+?\s*[:：]/.test(cur) || /^\[(?:사진|이미지|영상|인용|일러스트|만화)\s*[:：]/.test(cur) || !!parseCnuiIllustTag(cur);
+          const isFeedLine = /^--?\s+[^:：\r\n]+?\s*[:：]/.test(cur) || /^\[(?:사진|이미지|영상|인용|일러스트|만화)\s*[:：]/.test(cur) || !!parseCnuiIllustTag(cur, { allowLegacy: true });
           if (!isFeedLine) {
             const emb = consumeForeignEmbedLines(lines, j);
             if (emb && bodyLines.length) {

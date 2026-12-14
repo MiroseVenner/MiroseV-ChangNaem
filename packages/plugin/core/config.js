@@ -201,7 +201,7 @@
       realNames:{video:true,social:true,dm:true,mobile:true,commerce:true,portal:true,adult:true},customNames:{},
       venusVfx:{enabled:true,unit:'s',venusMs:38000,crowMs:36000,abyssMs:42000},
       nai:{
-        enabled:false,promptMode:'aux_convert',auxProvider:'host',auxModel:'',auxEndpoint:'',auxLocation:'us-central1',auxProject:'',
+        enabled:false,autoUpgradeLegacyTags:true,promptMode:'aux_convert',auxProvider:'host',auxModel:'',auxEndpoint:'',auxLocation:'us-central1',auxProject:'',
         model:'NAID5F',resolutionTier:'opus_free',storageFormat:'webp',webpQuality:0.88,storageBackend:'hybrid',
         maxPerTurn:4,maxLogCount:200,uiExclusionNegative:true,uiExclusionCustom:'',
         defaultStyleId:'naia_new_one',customStyles:[],styleGroups:[],groupStyleMap:{},platformStyleMap:{},
@@ -362,6 +362,7 @@
     if(saved.nai&&typeof saved.nai==='object'){
       const sn=saved.nai,tn=d.nai;
       if(typeof sn.enabled==='boolean')tn.enabled=sn.enabled;
+      if(typeof sn.autoUpgradeLegacyTags==='boolean')tn.autoUpgradeLegacyTags=sn.autoUpgradeLegacyTags;
       if(['aux_convert','aux_auto','main_direct'].includes(sn.promptMode))tn.promptMode=sn.promptMode;
       if(['host','openai','gemini','vertex','anthropic','openrouter','custom'].includes(sn.auxProvider))tn.auxProvider=sn.auxProvider;
       for(const sk of ['auxModel','auxEndpoint','auxLocation','auxProject','uiExclusionCustom','defaultStyleId']){
@@ -439,6 +440,7 @@
       }
     }
     d._migratedV070 = true;
+    d._migratedV091 = true;
     const restored=config;config=d;syncGroupSelections();config=restored;
     return d;
   }

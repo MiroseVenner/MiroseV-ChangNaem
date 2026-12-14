@@ -477,7 +477,7 @@
       const t = raw.trim();
       if (!t) continue;
       if (lfIsEmbedLine(t)) { photos.push(lfText(t)); continue; }
-      if (parseCnuiIllustTag(t)) {
+      if (parseCnuiIllustTag(t, { allowLegacy: true })) {
         photos.push(renderCnuiIllustSlot(t, {
           platformId: 'dating',
           layout: 'inline',
@@ -606,7 +606,7 @@
     if (typeof text !== 'string' || !/[\[［]/.test(text) || !LF_QUICK_RE.test(text)) return text;
     const lines = text.replace(/\r\n?/g, '\n').match(/[^\n]*\n|[^\n]+$/g) || [];
     const out = [];
-    const isLfSpecial = s => /^--?\s+/.test(s) || /^\|.+\|$/.test(s) || /^\[(?:미리보기|선택|내용|수식|fx|전자서명|서명|날인|제?\d+조|조항|특약|별첨|경기|블루팀|레드팀|아군|적군|공격|수비|승리팀|패배팀|TEAM|전체|팀|파티|길드|귓속말|귓|시스템|사진|프로필사진|이미지|관심사|취미|태그|매치|매칭|MATCH|소개|자기소개|프로필|공지|안내|메모)\b/i.test(s) || !!parseCnuiIllustTag(s);
+    const isLfSpecial = s => /^--?\s+/.test(s) || /^\|.+\|$/.test(s) || /^\[(?:미리보기|선택|내용|수식|fx|전자서명|서명|날인|제?\d+조|조항|특약|별첨|경기|블루팀|레드팀|아군|적군|공격|수비|승리팀|패배팀|TEAM|전체|팀|파티|길드|귓속말|귓|시스템|사진|프로필사진|이미지|관심사|취미|태그|매치|매칭|MATCH|소개|자기소개|프로필|공지|안내|메모)\b/i.test(s) || !!parseCnuiIllustTag(s, { allowLegacy: true });
     const isOtherBlock = s => (
       isAnyCnuiBlockBoundary(s) ||
       LF_OTHER_HEADER_RE.test(s)

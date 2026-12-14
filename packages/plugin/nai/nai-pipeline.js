@@ -2,6 +2,14 @@
   const NAI_SETTLE_MS = 1200;
   const NAI_PILL_ATTR = 'x-cnui-nai-pill';
   const NAI_PILL_STYLE_ATTR = 'x-cnui-nai-pill-style';
+  const NAI_LEGACY_TAG_HINT_RE = /[\[［]\s*(?:장면|사진|이미지|짤방|방송화면|화면|영상|배경|포스터|썸네일|앨범)(?=\s*[|｜:：])/i;
+  const NAI_RATIO_CSS_MAP = Object.freeze({
+    square: '1/1',
+    tall: '9/16',
+    portrait: '2/3',
+    mild_wide: '3/2',
+    wide: '16/9'
+  });
 
   const NAI_HEADER_PLATFORM_RULES = [
     ['ytshorts', /^(?:유튜브\s*쇼츠|YouTube\s*Shorts?|YT\s*Shorts?|쇼츠)$/i],
@@ -87,6 +95,10 @@
   let naiUnloaded = false;
   let naiPillNode = null;
   let naiPillStyleNode = null;
+  let naiPaintDebounceTimer = null;
+  let naiRefreshInflight = false;
+  let naiRefreshQueued = false;
+  const naiPendingPaintKeys = new Set();
 
   function naiHasUnclosedThinkingBlock(text) {
     if (typeof text !== 'string' || !text) return false;
@@ -122,8 +134,12 @@
 
   function naiScanResponseSlots(text) {
     const raw = String(text ?? '');
-    if (!raw || !raw.includes('🖼')) return [];
-    const tags = typeof extractCnuiIllustTags === 'function' ? extractCnuiIllustTags(raw) : [];
+    if (!raw) return [];
+    const includeLegacy = typeof cnuiNaiShouldUpgradeLegacy === 'function' && cnuiNaiShouldUpgradeLegacy();
+    if (!raw.includes('🖼') && !(includeLegacy && NAI_LEGACY_TAG_HINT_RE.test(raw))) return [];
+    const tags = typeof extractCnuiIllustTags === 'function'
+      ? extractCnuiIllustTags(raw, { includeLegacy })
+      : [];
     if (!tags.length) return [];
 
     // Build header position map for platform context detection
@@ -137,6 +153,7 @@
     }
 
     const windowOrdinals = new Map();
+    const seenKeys = new Set();
     const slots = [];
     for (const tag of tags) {
       let platformId = 'general';
@@ -153,9 +170,13 @@
       const slotKey = typeof cnuiIllustSlotKey === 'function'
         ? cnuiIllustSlotKey(platformId, tag.desc, ord)
         : ('cnimg_' + ord);
+      const legacyKey = typeof cnuiLegacyIllustSlotKey === 'function'
+        ? cnuiLegacyIllustSlotKey(platformId, tag.desc, ord)
+        : '';
       const defaultRatio = tag.ratioOverride || naiDefaultRatioForPlatform(platformId, tag.kind);
       const slot = {
         slotKey,
+        legacyKey,
         platformId,
         windowKey,
         rawTag: tag.raw,
@@ -169,8 +190,11 @@
         defaultRatio,
         ordinal: ord
       };
-      slots.push(slot);
       naiKnownSlots.set(slotKey, slot);
+      if (!seenKeys.has(slotKey)) {
+        seenKeys.add(slotKey);
+        slots.push(slot);
+      }
     }
     return slots;
   }
@@ -343,33 +367,308 @@
     naiPillNode = null;
   }
 
-  async function naiTriggerChatRefresh() {
-    if (typeof invalidateDisplayCache === 'function') invalidateDisplayCache();
-    // Best-effort lightweight host refresh without full display reload
+  async function naiUnwrapSafeNodes(rawList) {
+    if (!rawList) return [];
+    if (Array.isArray(rawList)) return rawList;
+    if (typeof cnuiUnwrapSafeArray === 'function') {
+      return cnuiUnwrapSafeArray(rawList);
+    }
+    if (API && typeof API.unwarpSafeArray === 'function') {
+      try {
+        const arr = await API.unwarpSafeArray(rawList);
+        if (Array.isArray(arr)) return arr;
+      } catch { /* ignore */ }
+    }
+    if (API && typeof API.unwrapSafeArray === 'function') {
+      try {
+        const arr = await API.unwrapSafeArray(rawList);
+        if (Array.isArray(arr)) return arr;
+      } catch { /* ignore */ }
+    }
     try {
-      if (API && typeof API.getRootDocument === 'function') {
-        const rootDoc = await API.getRootDocument();
-        if (!rootDoc) return;
-        const placeholders = await rootDoc.querySelectorAll('[data-cnui-slot]');
-        if (Array.isArray(placeholders)) {
-          for (const el of placeholders) {
-            const sk = await el.getAttribute('data-cnui-slot');
-            if (!sk) continue;
-            const view = typeof naiLookupSlotView === 'function' ? naiLookupSlotView(sk) : null;
-            if (!view || view.status !== 'done' || !view.dataUri) continue;
-            const hasImg = await el.querySelector('img');
-            if (!hasImg) {
-              const img = await rootDoc.createElement('img');
-              await img.setAttribute('class', 'cnui-nai-img x-risu-cnui-nai-img');
-              await img.setAttribute('src', view.dataUri);
-              await img.setAttribute('alt', String(view.meta?.desc || ''));
-              await el.setInnerHTML('');
-              await el.appendChild(img);
-            }
-          }
+      if (typeof rawList[Symbol.iterator] === 'function') return Array.from(rawList);
+    } catch { /* ignore */ }
+    return [];
+  }
+
+  async function naiReadSafeClass(el) {
+    if (!el) return '';
+    try {
+      if (typeof el.getClassName === 'function') {
+        const c = await el.getClassName();
+        if (typeof c === 'string') return c;
+      }
+    } catch { /* ignore */ }
+    try {
+      if (typeof el.getAttribute === 'function') {
+        const c = await el.getAttribute('class');
+        if (typeof c === 'string') return c;
+      }
+    } catch { /* ignore */ }
+    if (typeof el.className === 'string') return el.className;
+    return '';
+  }
+
+  async function naiReadSafeAttr(el, name) {
+    if (!el || typeof el.getAttribute !== 'function') return '';
+    try {
+      const v = await el.getAttribute(name);
+      return typeof v === 'string' ? v : '';
+    } catch {
+      return '';
+    }
+  }
+
+  async function naiApplySafeStyleAttr(el, cssText) {
+    if (!el) return;
+    if (typeof el.setStyleAttribute === 'function') {
+      await el.setStyleAttribute(cssText);
+    } else if (typeof cnuiSetSafeStyle === 'function') {
+      await cnuiSetSafeStyle(el, cssText);
+    } else if (typeof el.setAttribute === 'function') {
+      await el.setAttribute('style', cssText);
+    }
+  }
+
+  function naiRatioCssFromKeyOrClass(ratioKey, cls) {
+    if (ratioKey && NAI_RATIO_CSS_MAP[ratioKey]) return NAI_RATIO_CSS_MAP[ratioKey];
+    const mRk = /(?:^|\s)(?:x-risu-)?cnui-rk-(square|tall|portrait|mild_wide|wide)(?=\s|$)/.exec(cls || '');
+    if (mRk && NAI_RATIO_CSS_MAP[mRk[1]]) return NAI_RATIO_CSS_MAP[mRk[1]];
+    const mRatio = /(?:^|\s)(?:x-risu-)?cnui-nai-ratio-(square|tall|portrait|mild-wide|wide)(?=\s|$)/.exec(cls || '');
+    if (mRatio) {
+      const norm = mRatio[1] === 'mild-wide' ? 'mild_wide' : mRatio[1];
+      if (NAI_RATIO_CSS_MAP[norm]) return NAI_RATIO_CSS_MAP[norm];
+    }
+    return '3/2';
+  }
+
+  // Display-side paint request: only the slot keys actually present in freshly rendered HTML
+  // are painted (O(visible slots) IPC, 0 IPC when none of them has a ready image).
+  function naiScheduleChatPaint(keys = null, delayMs = 260) {
+    if (naiUnloaded || !cnuiNaiRuntimeEnabled()) return;
+    let added = 0;
+    if (keys && typeof keys[Symbol.iterator] === 'function') {
+      for (const k of keys) {
+        if (!k || naiPendingPaintKeys.has(k)) continue;
+        const slotInfo = naiKnownSlots.get(k);
+        const view = typeof naiLookupSlotView === 'function' ? naiLookupSlotView(k, slotInfo?.legacyKey || '') : null;
+        if (!view || view.status !== 'done' || !view.dataUri) continue;
+        naiPendingPaintKeys.add(k);
+        added += 1;
+      }
+    }
+    if (!added && !naiPendingPaintKeys.size) return;
+    if (naiPaintDebounceTimer) clearTimeout(naiPaintDebounceTimer);
+    naiPaintDebounceTimer = setTimeout(() => {
+      naiPaintDebounceTimer = null;
+      const onlyKeys = Array.from(naiPendingPaintKeys);
+      naiPendingPaintKeys.clear();
+      if (!onlyKeys.length) return;
+      naiTriggerChatRefresh({ invalidateCache: false, onlyKeys }).catch(() => {});
+    }, delayMs);
+  }
+
+  async function naiResetPaintedSlotDom(slotKey) {
+    if (!slotKey || !API || typeof API.getRootDocument !== 'function') return;
+    try {
+      const rootDoc = await API.getRootDocument();
+      if (!rootDoc) return;
+      const nodes = await naiUnwrapSafeNodes(
+        await rootDoc.querySelectorAll(`.cnui-slot-${slotKey}, .x-risu-cnui-slot-${slotKey}, [data-cnui-slot="${slotKey}"]`)
+      );
+      for (const el of nodes) {
+        try { await el.setAttribute('x-cnui-painted', '0'); } catch { /* ignore */ }
+        try {
+          const liveChild = await el.querySelector('[x-cnui-nai-live="1"]');
+          if (liveChild && typeof liveChild.remove === 'function') await liveChild.remove();
+        } catch { /* ignore */ }
+      }
+      if (slotKey.startsWith('cnimg_auto_')) {
+        const autoPainted = await naiUnwrapSafeNodes(
+          await rootDoc.querySelectorAll(`[x-cnui-auto-painted="${slotKey}"]`)
+        );
+        for (const p of autoPainted) {
+          try { if (typeof p.remove === 'function') await p.remove(); } catch { /* ignore */ }
         }
       }
     } catch { /* ignore */ }
+  }
+
+  async function naiTriggerChatRefresh({ invalidateCache = true, onlyKeys = null } = {}) {
+    if (invalidateCache && typeof invalidateDisplayCache === 'function') invalidateDisplayCache();
+    if (naiUnloaded || !API || typeof API.getRootDocument !== 'function') return;
+    if (naiRefreshInflight) {
+      // Do not drop a refresh requested mid-pass (e.g. a job finished): rerun once afterwards.
+      if (Array.isArray(onlyKeys)) {
+        for (const k of onlyKeys) if (k) naiPendingPaintKeys.add(k);
+      } else {
+        naiRefreshQueued = true;
+      }
+      return;
+    }
+
+    // Collect active/recent slotKeys with done dataUri in memory (0 IPC when none are ready)
+    const candidateKeys = [];
+    const seen = new Set();
+    if (Array.isArray(onlyKeys)) {
+      for (const sk of onlyKeys) {
+        if (sk && !seen.has(sk)) {
+          seen.add(sk);
+          candidateKeys.push(sk);
+        }
+      }
+    } else {
+      for (const sk of naiKnownSlots.keys()) {
+        if (sk && !seen.has(sk)) {
+          seen.add(sk);
+          candidateKeys.push(sk);
+        }
+      }
+      const recentLogs = typeof naiListLogs === 'function' ? naiListLogs({ limit: 36 }) : [];
+      for (const l of recentLogs) {
+        const sk = l && l.slotKey ? String(l.slotKey) : '';
+        if (sk && !seen.has(sk)) {
+          seen.add(sk);
+          candidateKeys.push(sk);
+        }
+      }
+    }
+    const readyEntries = [];
+    for (const sk of candidateKeys) {
+      const slotInfo = naiKnownSlots.get(sk);
+      const view = typeof naiLookupSlotView === 'function'
+        ? naiLookupSlotView(sk, slotInfo?.legacyKey || '')
+        : null;
+      if (view && view.status === 'done' && view.dataUri && /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i.test(view.dataUri)) {
+        readyEntries.push({ sk, view });
+      }
+    }
+    if (!readyEntries.length) return;
+
+    naiRefreshInflight = true;
+    try {
+      const rootDoc = await API.getRootDocument();
+      if (!rootDoc) return;
+
+      // 1-IPC early exit when no ChangNaem NAI slot/window exists in current chat DOM
+      const anySlot = await rootDoc.querySelector('[class*="cnui-slot-"], [class*="cnui-autoslot-"], [data-cnui-slot]');
+      if (!anySlot) return;
+
+      for (const { sk, view } of readyEntries) {
+        const safeUri = String(view.dataUri).replace(/[\r\n"()\\]/g, '');
+        const metaRatio = view.meta?.ratioKey || naiKnownSlots.get(sk)?.defaultRatio || '';
+
+        // 1) Normal & hydrated slots (.cnui-slot-sk / .x-risu-cnui-slot-sk / [data-cnui-slot="sk"])
+        const slotEls = await naiUnwrapSafeNodes(
+          await rootDoc.querySelectorAll(`.cnui-slot-${sk}, .x-risu-cnui-slot-${sk}, [data-cnui-slot="${sk}"]`)
+        );
+        for (const el of slotEls) {
+          if ((await naiReadSafeAttr(el, 'x-cnui-painted')) === '1') continue;
+          const cls = await naiReadSafeClass(el);
+
+          // If this is outer <figure class="cnui-nai-box"> containing an inner .cnui-nai-frame, let the inner frame paint so <details class="cnui-nai-meta"> stays intact
+          if (/(?:^|\s)(?:x-risu-)?cnui-nai-box(?=\s|$)/.test(cls)) {
+            const innerFrame = await el.querySelector('.cnui-nai-frame, .x-risu-cnui-nai-frame');
+            if (innerFrame) {
+              await el.setAttribute('x-cnui-painted', '1');
+              continue;
+            }
+          }
+
+          // Background layer (.cnui-nai-bg-layer for lockscreen / shortform)
+          if (/(?:^|\s)(?:x-risu-)?cnui-nai-bg-layer(?=\s|$)/.test(cls)) {
+            const imgChild = await el.querySelector('img');
+            const imgSrc = imgChild ? await naiReadSafeAttr(imgChild, 'src') : '';
+            if (imgChild && imgSrc.startsWith('data:image/')) {
+              await el.setAttribute('x-cnui-painted', '1');
+              continue;
+            }
+            if (imgChild && typeof imgChild.remove === 'function') {
+              try { await imgChild.remove(); } catch { /* ignore */ }
+            }
+            const bgStatus = await el.querySelector('.cnui-nai-bg-status, .x-risu-cnui-nai-bg-status');
+            if (bgStatus && typeof bgStatus.remove === 'function') {
+              try { await bgStatus.remove(); } catch { /* ignore */ }
+            }
+            await naiApplySafeStyleAttr(
+              el,
+              `position:absolute;inset:0;z-index:0;padding:0;background-image:url("${safeUri}");background-size:cover;background-position:center;background-repeat:no-repeat;`
+            );
+            await el.setAttribute('x-cnui-painted', '1');
+            continue;
+          }
+
+          // Standard inline / frame / placeholder slot
+          const existingImg = await el.querySelector('img');
+          if (existingImg) {
+            const imgSrc = await naiReadSafeAttr(existingImg, 'src');
+            if (imgSrc && imgSrc.startsWith('data:image/')) {
+              await el.setAttribute('x-cnui-painted', '1');
+              continue;
+            }
+            if (typeof existingImg.remove === 'function') {
+              try { await existingImg.remove(); } catch { /* ignore */ }
+            } else {
+              await naiApplySafeStyleAttr(existingImg, 'display:none!important;');
+            }
+          }
+
+          const existingLive = await el.querySelector('[x-cnui-nai-live="1"]');
+          if (existingLive && typeof existingLive.remove === 'function') {
+            try { await existingLive.remove(); } catch { /* ignore */ }
+          }
+
+          const ratioCss = naiRatioCssFromKeyOrClass(metaRatio, cls);
+          const paint = await rootDoc.createElement('div');
+          await paint.setAttribute('x-cnui-nai-live', '1');
+          await naiApplySafeStyleAttr(
+            paint,
+            `width:100%;height:100%;min-height:180px;aspect-ratio:${ratioCss};background-image:url("${safeUri}");background-size:cover;background-position:center;background-repeat:no-repeat;border-radius:10px;display:block;`
+          );
+
+          // Clear placeholder status/button children cleanly before appending live paint div
+          if (/(?:^|\s)(?:x-risu-)?cnui-nai-placeholder(?=\s|$)/.test(cls)) {
+            try {
+              if (typeof el.setInnerHTML === 'function') await el.setInnerHTML('');
+            } catch { /* ignore */ }
+            await naiApplySafeStyleAttr(el, 'padding:0;border:1px solid #334155;overflow:hidden;background:#0b1019;');
+          }
+          await el.appendChild(paint);
+          await el.setAttribute('x-cnui-painted', '1');
+        }
+
+        // 2) Aux-Auto window containers (.cnui-autoslot-cnimg_auto_...) when no inner .cnui-slot-sk was rendered yet
+        if (sk.startsWith('cnimg_auto_')) {
+          const autoWins = await naiUnwrapSafeNodes(
+            await rootDoc.querySelectorAll(`.cnui-autoslot-${sk}, .x-risu-cnui-autoslot-${sk}`)
+          );
+          const autoRatioCss = NAI_RATIO_CSS_MAP[metaRatio] || '3/2';
+          for (const winEl of autoWins) {
+            const alreadyInside = await winEl.querySelector(
+              `[x-cnui-auto-painted="${sk}"], .cnui-slot-${sk}, .x-risu-cnui-slot-${sk}`
+            );
+            if (alreadyInside) continue;
+            const autoDiv = await rootDoc.createElement('div');
+            await autoDiv.setAttribute('x-cnui-auto-painted', sk);
+            await naiApplySafeStyleAttr(
+              autoDiv,
+              `width:100%;aspect-ratio:${autoRatioCss};margin-top:8px;border-radius:10px;background-image:url("${safeUri}");background-size:cover;background-position:center;background-repeat:no-repeat;border:1px solid #334155;display:block;`
+            );
+            await winEl.appendChild(autoDiv);
+          }
+        }
+      }
+    } catch { /* ignore */ } finally {
+      naiRefreshInflight = false;
+      if (!naiUnloaded) {
+        if (naiRefreshQueued) {
+          naiRefreshQueued = false;
+          setTimeout(() => { naiTriggerChatRefresh({ invalidateCache: false }).catch(() => {}); }, 0);
+        } else if (naiPendingPaintKeys.size) {
+          naiScheduleChatPaint(null, 0);
+        }
+      }
+    }
   }
 
   async function naiProcessSingleJob(job) {
@@ -378,7 +677,9 @@
     const spec = getNaiModelSpec(naiCfg.model || 'NAID5F');
     const style = naiResolveStyleForSlot(slot.platformId, slot.windowKey);
     const ratioKey = job.ratioKey || slot.defaultRatio || 'mild_wide';
-    const [width, height] = resolveNaiDimensions(ratioKey, naiCfg.resolutionTier || 'opus_free');
+    const dim = resolveNaiDimensions(ratioKey, naiCfg.resolutionTier || 'opus_free');
+    const width = Array.isArray(dim) ? dim[0] : dim?.width;
+    const height = Array.isArray(dim) ? dim[1] : dim?.height;
 
     const matchedChars = naiMatchBotCharacters(botProfile, `${slot.parsed.desc} ${promptText}`, [
       ...(slot.parsed.characters || []),
@@ -530,35 +831,109 @@
 
     if (mode === 'aux_auto') {
       const cap = maxPerTurn > 0 ? Math.min(6, maxPerTurn) : 4;
-      await naiUpdateProgressPill('🎨 보조 AI가 삽화 장면을 분석 중...', true);
+      const maskedText = typeof hoistLargeDataUris === 'function' ? hoistLargeDataUris(responseText).text : String(responseText || '');
+      let trialHtml = '';
+      if (typeof renderCnuiMainPipeline === 'function') {
+        trialHtml = renderCnuiMainPipeline(maskedText);
+      } else if (typeof renderMerged === 'function' && typeof tagCnuiRootWindows === 'function') {
+        trialHtml = tagCnuiRootWindows(renderMerged(maskedText));
+      }
+      const detectedWindows = [];
+      const seenAutoKeys = new Set();
+      if (trialHtml && trialHtml.includes('cnui-win') && typeof cnuiMapRootWinBlocks === 'function' && typeof cnuiAutoWindowSlotKey === 'function') {
+        cnuiMapRootWinBlocks(trialHtml, (winHtml, openTag) => {
+          if (/\bcnui-nai-standalone\b|\bcnui-nai-stream-stage\b/.test(openTag)) return winHtml;
+          const slotKey = cnuiAutoWindowSlotKey(winHtml);
+          if (!slotKey || seenAutoKeys.has(slotKey)) return winHtml;
+          seenAutoKeys.add(slotKey);
+          const platformId = typeof cnuiDetectWinPlatformFromBlock === 'function'
+            ? cnuiDetectWinPlatformFromBlock(winHtml)
+            : 'general';
+          const summary = winHtml
+            .replace(/<style\b[\s\S]*?<\/style\s*>/gi, ' ')
+            .replace(/<[^>]*>/g, ' ')
+            .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code) || 32))
+            .replace(/&quot;/g, '"')
+            .replace(/&amp;/g, '&')
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 180);
+          if (summary) {
+            detectedWindows.push({ slotKey, platform: platformId, platformId, summary });
+          }
+          return winHtml;
+        });
+      }
+      if (!detectedWindows.length) return;
+
+      const pendingWindows = detectedWindows.filter((w) => {
+        const view = naiLookupSlotView(w.slotKey);
+        return !(view && (view.status === 'done' || view.status === 'stored' || view.status === 'generating' || view.status === 'queued'));
+      });
+      if (!pendingWindows.length) return;
+
+      const pendingMap = new Map(pendingWindows.map((w) => [w.slotKey, w]));
+      await naiUpdateProgressPill('🎨 보조 AI가 창별 삽화 장면을 분석 중...', true);
       try {
-        const msgs = naiBuildAuxAutoPrompt({ responseText, recentMessages, botCharacters: botChars, maxSlots: cap });
+        const msgs = naiBuildAuxAutoPrompt({
+          windows: pendingWindows,
+          responseText,
+          recentMessages,
+          botCharacters: botChars,
+          maxSlots: cap
+        });
         const raw = await naiCallAuxLlm(msgs, auxOpts);
-        const items = naiParseLlmJsonArray(raw).slice(0, cap);
-        const jobs = items.map((item, idx) => {
-          const desc = String(item?.targetHint || item?.prompt || '').trim();
-          const slotKey = cnuiIllustSlotKey('general', desc, idx);
+        const items = naiParseLlmJsonArray(raw);
+        const jobs = [];
+        const queuedAutoKeys = new Set();
+        for (let idx = 0; idx < items.length && jobs.length < cap; idx++) {
+          const item = items[idx];
+          if (!item || typeof item !== 'object') continue;
+          const sk = String(item.slotKey || '').trim();
+          const win = pendingMap.get(sk);
+          if (!win || queuedAutoKeys.has(sk)) continue;
+          const promptStr = String(item.prompt || '').trim();
+          if (!promptStr) continue;
+          queuedAutoKeys.add(sk);
+          const desc = String(item.caption || win.summary.slice(0, 80)).trim();
+          const validRatio = typeof _cnuiNormalizeIllustRatio === 'function'
+            ? _cnuiNormalizeIllustRatio(item.ratioHint)
+            : null;
+          const defaultRatio = validRatio || naiDefaultRatioForPlatform(win.platformId, '삽화');
           const slot = {
-            slotKey,
-            platformId: 'general',
-            windowKey: `general:${idx}`,
+            slotKey: sk,
+            legacyKey: '',
+            platformId: win.platformId,
+            windowKey: `${win.platformId}:auto_${idx}`,
             rawTag: `[🖼삽화: ${desc}]`,
-            parsed: { kind: '삽화', desc, ratioOverride: item?.ratioHint || null, characters: item?.characters || [], directPrompt: '' },
-            defaultRatio: item?.ratioHint || 'mild_wide',
+            parsed: {
+              kind: '자동',
+              desc,
+              ratioOverride: validRatio,
+              characters: Array.isArray(item.characters) ? item.characters : [],
+              directPrompt: promptStr
+            },
+            defaultRatio,
             ordinal: idx
           };
-          naiKnownSlots.set(slotKey, slot);
-          return {
+          naiKnownSlots.set(sk, slot);
+          jobs.push({
             slot,
-            promptText: String(item?.prompt || desc),
-            negExtra: String(item?.negative || ''),
-            charNames: Array.isArray(item?.characters) ? item.characters : [],
-            ratioKey: item?.ratioHint || slot.defaultRatio,
+            promptText: promptStr,
+            negExtra: String(item.negative || ''),
+            charNames: Array.isArray(item.characters) ? item.characters : [],
+            ratioKey: defaultRatio,
             botProfile
-          };
-        });
-        if (jobs.length) naiEnqueueJobs(jobs);
-        else await naiUnmountProgressPill();
+          });
+        }
+        if (jobs.length) {
+          if (typeof invalidateDisplayCache === 'function') invalidateDisplayCache();
+          naiEnqueueJobs(jobs);
+        } else {
+          await naiUnmountProgressPill();
+        }
       } catch (err) {
         console.warn('[CNUI NAI] aux_auto failed', err);
         await naiUnmountProgressPill();
@@ -569,9 +944,9 @@
     const allSlots = naiScanResponseSlots(responseText);
     if (!allSlots.length) return;
 
-    // Filter out already generated slots
+    // Filter out already generated slots (including v0.9.0 legacy keys)
     const pendingSlots = allSlots.filter((s) => {
-      const view = naiLookupSlotView(s.slotKey);
+      const view = naiLookupSlotView(s.slotKey, s.legacyKey || '');
       return !(view && (view.status === 'done' || view.status === 'stored' || view.status === 'generating' || view.status === 'queued'));
     });
     if (!pendingSlots.length) return;
@@ -684,7 +1059,14 @@
   function naiOutputHandler(content) {
     if (naiUnloaded || !cnuiNaiRuntimeEnabled()) return content;
     if (typeof content !== 'string' || !content.trim()) return content;
-    if (config.nai.promptMode !== 'aux_auto' && !content.includes('🖼')) return content;
+    if (config.nai.promptMode !== 'aux_auto') {
+      const hasExplicit = content.includes('🖼');
+      const hasLegacy = !hasExplicit
+        && typeof cnuiNaiShouldUpgradeLegacy === 'function'
+        && cnuiNaiShouldUpgradeLegacy()
+        && NAI_LEGACY_TAG_HINT_RE.test(content);
+      if (!hasExplicit && !hasLegacy) return content;
+    }
     naiPendingOutputText = content;
     if (naiSettleTimer) {
       clearTimeout(naiSettleTimer);
@@ -695,32 +1077,115 @@
     return content;
   }
 
+  async function naiRecoverSlotDescFromDom(slotKey) {
+    if (!slotKey || !API || typeof API.getRootDocument !== 'function') return '';
+    try {
+      const rootDoc = await API.getRootDocument();
+      if (!rootDoc) return '';
+      const slotEl = await rootDoc.querySelector(`.cnui-slot-${slotKey}, .x-risu-cnui-slot-${slotKey}, [data-cnui-slot="${slotKey}"]`);
+      if (!slotEl) return '';
+      const descEl = await slotEl.querySelector('.cnui-nai-desc, .x-risu-cnui-nai-desc');
+      if (!descEl) return '';
+      if (typeof cnuiReadSafeText === 'function') return (await cnuiReadSafeText(descEl)).trim();
+      if (typeof descEl.getTextContent === 'function') return String((await descEl.getTextContent()) || '').trim();
+      if (typeof descEl.textContent === 'function') return String((await descEl.textContent()) || '').trim();
+      if (typeof descEl.textContent === 'string') return descEl.textContent.trim();
+    } catch { /* ignore */ }
+    return '';
+  }
+
   async function naiRegenerateSlot(slotKey, { platformId = 'general', ratioKey = '' } = {}) {
-    if (!cnuiNaiRuntimeEnabled()) return false;
+    if (!cnuiNaiRuntimeEnabled() || !slotKey) return false;
+    await naiResetPaintedSlotDom(slotKey);
     let slot = naiKnownSlots.get(slotKey) || null;
     let savedPrompt = '';
     const logs = typeof naiListLogs === 'function' ? naiListLogs() : [];
     const logHit = logs.find((l) => l && l.slotKey === slotKey);
     if (!slot && logHit) {
+      const pid = logHit.platform || platformId || 'general';
       slot = {
         slotKey,
-        platformId: logHit.platform || platformId || 'general',
-        windowKey: `${logHit.platform || platformId || 'general'}:0`,
+        legacyKey: '',
+        platformId: pid,
+        windowKey: `${pid}:0`,
         rawTag: `[🖼삽화: ${logHit.desc || logHit.prompt || ''}]`,
-        parsed: { kind: '삽화', desc: logHit.desc || logHit.prompt || '', ratioOverride: ratioKey || logHit.ratioKey || null, characters: logHit.characters || [], directPrompt: logHit.prompt || '' },
-        defaultRatio: ratioKey || logHit.ratioKey || naiDefaultRatioForPlatform(logHit.platform || platformId || 'general', '삽화'),
+        parsed: {
+          kind: '삽화',
+          desc: logHit.desc || logHit.prompt || '',
+          ratioOverride: ratioKey || logHit.ratioKey || null,
+          characters: logHit.characters || [],
+          directPrompt: logHit.prompt || ''
+        },
+        defaultRatio: ratioKey || logHit.ratioKey || naiDefaultRatioForPlatform(pid, '삽화'),
         ordinal: 0
       };
+      naiKnownSlots.set(slotKey, slot);
       savedPrompt = logHit.prompt || '';
     }
-    if (!slot) return false;
-    const { botProfile } = await naiReadCurrentBotProfileOnce();
+    if (!slot) {
+      const domDesc = await naiRecoverSlotDescFromDom(slotKey);
+      if (!domDesc) return false;
+      const pid = platformId || 'general';
+      const defRatio = ratioKey || naiDefaultRatioForPlatform(pid, '삽화');
+      slot = {
+        slotKey,
+        legacyKey: '',
+        platformId: pid,
+        windowKey: `${pid}:0`,
+        rawTag: `[🖼삽화: ${domDesc}]`,
+        parsed: {
+          kind: '삽화',
+          desc: domDesc,
+          ratioOverride: ratioKey || null,
+          characters: [],
+          directPrompt: ''
+        },
+        defaultRatio: defRatio,
+        ordinal: 0
+      };
+      naiKnownSlots.set(slotKey, slot);
+    }
+
+    const { botProfile, recentMessages } = await naiReadCurrentBotProfileOnce();
+    let promptText = savedPrompt || slot.parsed.directPrompt || '';
+    let negExtra = '';
+    let charNames = slot.parsed.characters || [];
+    let resolvedRatio = ratioKey || slot.defaultRatio;
+
+    if (!promptText && (config?.nai?.promptMode || 'aux_convert') !== 'main_direct') {
+      try {
+        await naiUpdateProgressPill('🎨 보조 AI 프롬프트 변환 중 (1장)...', true);
+        const naiCfg = config.nai || {};
+        const msgs = naiBuildAuxConvertPrompt({
+          slots: [{ slotKey: slot.slotKey, platform: slot.platformId, caption: slot.parsed.desc }],
+          recentMessages,
+          botCharacters: Array.isArray(botProfile?.characters) ? botProfile.characters : []
+        });
+        const raw = await naiCallAuxLlm(msgs, {
+          providerId: naiCfg.auxProvider || 'host',
+          model: naiCfg.auxModel || '',
+          endpoint: naiCfg.auxEndpoint || '',
+          location: naiCfg.auxLocation || 'us-central1',
+          project: naiCfg.auxProject || ''
+        });
+        const conv = naiParseLlmJsonArray(raw)[0];
+        if (conv && typeof conv === 'object') {
+          if (conv.prompt) promptText = String(conv.prompt);
+          if (conv.negative) negExtra = String(conv.negative);
+          if (Array.isArray(conv.characters) && conv.characters.length) charNames = conv.characters;
+          if (!ratioKey && conv.ratioHint) resolvedRatio = conv.ratioHint;
+        }
+      } catch (err) {
+        console.warn('[CNUI NAI] Manual slot aux_convert fallback to raw caption', err);
+      }
+    }
+
     naiEnqueueJobs([{
       slot,
-      promptText: savedPrompt || slot.parsed.directPrompt || slot.parsed.desc,
-      negExtra: '',
-      charNames: slot.parsed.characters || [],
-      ratioKey: ratioKey || slot.defaultRatio,
+      promptText: promptText || slot.parsed.desc,
+      negExtra,
+      charNames,
+      ratioKey: resolvedRatio,
       botProfile
     }]);
     return true;
@@ -739,29 +1204,79 @@
     try {
       const rootDoc = await API.getRootDocument();
       if (!rootDoc) return;
-      const chatRoot = await rootDoc.querySelector('.risu-chat') || await rootDoc.querySelector('body');
-      if (!chatRoot || typeof chatRoot.addEventListener !== 'function') return;
+      const delegateRoot = await rootDoc.querySelector('body') || await rootDoc.querySelector('.risu-chat');
+      if (!delegateRoot || typeof delegateRoot.addEventListener !== 'function') return;
       const onClick = async (ev) => {
         try {
           if (!cnuiNaiRuntimeEnabled()) return;
-          const target = ev?.target;
-          if (!target || typeof target.closest !== 'function') return;
-          const actEl = await target.closest('[data-cnui-img-action]');
-          if (!actEl) return;
-          const action = await actEl.getAttribute('data-cnui-img-action');
-          const slotKey = await actEl.getAttribute('data-cnui-slot');
+          let cur = ev?.target || null;
+          if (!cur) return;
+
+          let action = '';
+          let slotKey = '';
+          let pid = '';
+          let ratio = '';
+
+          // Walk target + up to 4 ancestors via getParent() checking both classes (x-risu- safe) and data-* attributes
+          for (let depth = 0; depth <= 4 && cur; depth++) {
+            const cls = await naiReadSafeClass(cur);
+            if (!action) {
+              const mAct = /(?:^|\s)(?:x-risu-)?cnui-act-(regen|gen)(?=\s|$)/.exec(cls);
+              if (mAct) action = mAct[1];
+              else {
+                const attrAct = await naiReadSafeAttr(cur, 'data-cnui-img-action');
+                if (attrAct === 'regen' || attrAct === 'gen') action = attrAct;
+              }
+            }
+            if (!slotKey) {
+              const mSlot = /(?:^|\s)(?:x-risu-)?cnui-act-slot-(cnimg_[a-z0-9_]+)(?=\s|$)/.exec(cls)
+                || /(?:^|\s)(?:x-risu-)?cnui-slot-(cnimg_[a-z0-9_]+)(?=\s|$)/.exec(cls);
+              if (mSlot) slotKey = mSlot[1];
+              else {
+                const attrSlot = await naiReadSafeAttr(cur, 'data-cnui-slot');
+                if (attrSlot) slotKey = attrSlot;
+              }
+            }
+            if (!pid) {
+              const mPlat = /(?:^|\s)(?:x-risu-)?cnui-(?:act-plat|plat)-([a-z0-9_-]+)(?=\s|$)/.exec(cls);
+              if (mPlat) pid = mPlat[1];
+              else {
+                const attrPlat = await naiReadSafeAttr(cur, 'data-cnui-platform');
+                if (attrPlat) pid = attrPlat;
+              }
+            }
+            if (!ratio) {
+              const mRatio = /(?:^|\s)(?:x-risu-)?cnui-(?:act-ratio|rk)-([a-z0-9_-]+)(?=\s|$)/.exec(cls);
+              if (mRatio) ratio = mRatio[1];
+              else {
+                const attrRatio = await naiReadSafeAttr(cur, 'data-cnui-ratio');
+                if (attrRatio) ratio = attrRatio;
+              }
+            }
+            if (action && slotKey && pid && ratio) break;
+            cur = typeof cur.getParent === 'function' ? await cur.getParent() : null;
+          }
+
           if (!slotKey || (action !== 'gen' && action !== 'regen')) return;
-          const holder = await target.closest('[data-cnui-platform]');
-          const pid = holder ? (await holder.getAttribute('data-cnui-platform')) : 'general';
-          const ratio = holder ? (await holder.getAttribute('data-cnui-ratio')) : '';
+
+          if ((!pid || !ratio) && typeof ev?.target?.closest === 'function') {
+            try {
+              const holder = await ev.target.closest('[data-cnui-platform]');
+              if (holder) {
+                if (!pid) pid = await naiReadSafeAttr(holder, 'data-cnui-platform');
+                if (!ratio) ratio = await naiReadSafeAttr(holder, 'data-cnui-ratio');
+              }
+            } catch { /* ignore */ }
+          }
+
           await naiRegenerateSlot(slotKey, { platformId: pid || 'general', ratioKey: ratio || '' });
         } catch { /* ignore */ }
       };
-      await chatRoot.addEventListener('click', onClick);
+      await delegateRoot.addEventListener('click', onClick);
       naiDelegationCleanup = async () => {
         try {
-          if (typeof chatRoot.removeEventListener === 'function') {
-            await chatRoot.removeEventListener('click', onClick);
+          if (typeof delegateRoot.removeEventListener === 'function') {
+            await delegateRoot.removeEventListener('click', onClick);
           }
         } catch { /* ignore */ }
       };
@@ -775,6 +1290,10 @@
     if (naiSettleTimer) {
       clearTimeout(naiSettleTimer);
       naiSettleTimer = null;
+    }
+    if (naiPaintDebounceTimer) {
+      clearTimeout(naiPaintDebounceTimer);
+      naiPaintDebounceTimer = null;
     }
     naiUnmountProgressPill().catch(() => {});
     if (naiDelegationCleanup) {

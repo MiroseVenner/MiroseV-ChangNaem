@@ -111,6 +111,18 @@
   let displayContextCache=null;
   let displayContextInflight=null;
 
+  const NAI_SLOT_KEY_SCAN_RE=/cnui-(?:auto)?slot-(cnimg_[a-z0-9_]+)/g;
+  // Hand only the slot keys present in this rendered message to the live painter
+  // (RisuAI strips data:image/webp from display HTML, so every re-render needs a repaint).
+  function requestNaiPaintForHtml(html){
+    if(typeof naiScheduleChatPaint!=='function'||typeof html!=='string')return;
+    if(!html.includes('cnui-slot-')&&!html.includes('cnui-autoslot-'))return;
+    if(typeof cnuiNaiRuntimeEnabled!=='function'||!cnuiNaiRuntimeEnabled())return;
+    const keys=new Set();
+    for(const m of html.matchAll(NAI_SLOT_KEY_SCAN_RE))keys.add(m[1]);
+    if(keys.size)naiScheduleChatPaint(keys);
+  }
+
   function invalidateDisplayCache(){
     displayConfigVersion+=1;
     displayLru.clear();
@@ -178,6 +190,7 @@
         const cached=displayLru.get(lruKey);
         displayLru.delete(lruKey);
         displayLru.set(lruKey,cached);
+        requestNaiPaintForHtml(cached);
         return restoreLargeDataUris(cached,hoisted.slots);
       }
       let out=workText;
@@ -185,10 +198,10 @@
         out=renderProtected(out,part=>protectExistingUi(part,raw=>renderMarkdownCompatible(raw,clean=>renderVenusChat(clean,ctx.heroName))));
       }
       if(canRunMain){
-        const renderer=renderMerged;
-        out=renderProtected(out,part=>protectExistingUi(part,raw=>renderMarkdownCompatible(raw,clean=>renameOwnedHeaders(renderWithPhoneFrames(normalizeCustomHeaders(clean),seg=>renderWithGrammarRepair(seg,renderer))))));
-        out=tagCnuiRootWindows(out);
+        out=renderCnuiMainPipeline(out);
         if(config.ultraLight)out=applyUltraLightClass(out);
+        out=attachNaiAutoWindowSlots(out);
+        requestNaiPaintForHtml(out);
       }
       if(useLru){
         displayLru.set(lruKey,out);
@@ -216,7 +229,174 @@
     return legacyScope(db,{...character,chats:chat?[chat]:[]});
   }
 
-  const CNUI_ROOT_CLASS_RE=/(?:^|\s)(?:cnui11-stream-box|cnui11-donation-card|cnui11-soc-board|cnui11-soc-feed|cnui11-soc-extfeed|cnui11-msgroom|cnui-msg|cnui-ai|cnui-soc-card|cnui-wc|cnui-yt-live|cnui-yt-comments|cnui-kick|cnui-tt|cnui-mob|cnui-sf|cnui-phone|cnui12-panel|cnui-community|cnui-chzzk-chat|cnui-chzzk-donation|cnui-chzzk-sub|cnui-chzzk-mission|cnui-soop-chat|cnui-soop-card|cnui-soop-donation|cnui-soop-goal|cnui-soop-premium|cnui11-twitch-ui|cnui-general-chat|cnui-krc|cnui-com|cnui-pcframe|cnui-fb|cnui-mail|cnui-dw|cnui-pt|cnui-md|cnui-wk|cnui-sys|cnui-rt|cnui-bc|cnui-ps|cnui-lf|cnui-nai-stream-stage)(?=\s|$)/;
+  const CNUI_ROOT_CLASS_RE=/(?:^|\s)(?:cnui11-stream-box|cnui11-donation-card|cnui11-soc-board|cnui11-soc-feed|cnui11-soc-extfeed|cnui11-msgroom|cnui-msg|cnui-ai|cnui-soc-card|cnui-wc|cnui-yt-live|cnui-yt-comments|cnui-kick|cnui-tt|cnui-mob|cnui-sf|cnui-phone|cnui12-panel|cnui-community|cnui-chzzk-chat|cnui-chzzk-donation|cnui-chzzk-sub|cnui-chzzk-mission|cnui-soop-chat|cnui-soop-card|cnui-soop-donation|cnui-soop-goal|cnui-soop-premium|cnui11-twitch-ui|cnui-general-chat|cnui-krc|cnui-com|cnui-pcframe|cnui-fb|cnui-mail|cnui-dw|cnui-pt|cnui-md|cnui-wk|cnui-sys|cnui-rt|cnui-bc|cnui-ps|cnui-lf|cnui-nai-stream-stage|cnui-nai-standalone)(?=\s|$)/;
+
+  function renderStandaloneNaiIllustSegment(segment){
+    if(!segment||typeof segment!=='string'||!/[\[［]/.test(segment))return segment;
+    if(typeof parseCnuiIllustTag!=='function'||typeof renderCnuiIllustSlot!=='function')return segment;
+    const allowLegacy=typeof cnuiNaiShouldUpgradeLegacy==='function'&&cnuiNaiShouldUpgradeLegacy();
+    if(!segment.includes('🖼')&&!allowLegacy)return segment;
+    const lines=segment.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g);
+    if(!lines||!lines.length)return segment;
+    let changed=false;
+    let inFence=null;
+    let ord=0;
+    const out=[];
+    for(let i=0;i<lines.length;i++){
+      const rawLine=lines[i];
+      const noEol=rawLine.replace(/[\r\n]+$/,'');
+      const trimmed=noEol.trim();
+      const fenceMatch=/^ {0,3}(`{3,}|~{3,})/.exec(noEol);
+      if(inFence){
+        out.push(rawLine);
+        if(trimmed.length>=inFence.length&&[...trimmed].every(ch=>ch===inFence[0]))inFence=null;
+        continue;
+      }
+      if(fenceMatch){
+        inFence=fenceMatch[1];
+        out.push(rawLine);
+        continue;
+      }
+      if(!trimmed||!/[\[［]/.test(trimmed)){
+        out.push(rawLine);
+        continue;
+      }
+      const unwrapped=cnuiUnwrapLine(trimmed);
+      if(!/^[\[［][\s\S]+[\]］]$/.test(unwrapped)){
+        out.push(rawLine);
+        continue;
+      }
+      const parsed=parseCnuiIllustTag(unwrapped,{allowLegacy:true});
+      if(!parsed||cnuiUnwrapLine(parsed.raw)!==unwrapped){
+        out.push(rawLine);
+        continue;
+      }
+      const slotHtml=renderCnuiIllustSlot(unwrapped,{
+        platformId:'general',
+        layout:'inline',
+        defaultRatio:'mild_wide',
+        ordinal:ord++
+      });
+      if(!slotHtml){
+        out.push(rawLine);
+        continue;
+      }
+      changed=true;
+      out.push(`\n\n<div class="cnui-nai-standalone cnui12-nai-standalone cnui-win">${slotHtml}</div>\n\n`);
+    }
+    return changed?out.join(''):segment;
+  }
+
+  function renderStandaloneNaiIllusts(text){
+    if(!text||typeof text!=='string'||!/[\[［]/.test(text))return text;
+    return protectExistingUi(text,seg=>renderStandaloneNaiIllustSegment(seg));
+  }
+
+  function renderCnuiMainPipeline(text){
+    const renderer=renderMerged;
+    let out=renderProtected(
+      text,
+      part=>protectExistingUi(
+        part,
+        raw=>renderMarkdownCompatible(
+          raw,
+          clean=>renderStandaloneNaiIllusts(
+            renameOwnedHeaders(
+              renderWithPhoneFrames(
+                normalizeCustomHeaders(clean),
+                seg=>renderWithGrammarRepair(seg,renderer)
+              )
+            )
+          )
+        )
+      )
+    );
+    out=tagCnuiRootWindows(out);
+    return out;
+  }
+
+  function cnuiDetectWinPlatformFromBlock(block){
+    const head=String(block||'').slice(0,700);
+    const rules=[
+      [/(?:^|\s|")cnui-general-chat\b|cnui11-general-ui\b/,'general'],
+      [/\bcnui-chzzk-|\bcnui11-chzzk-ui\b|\bcnui12-chzzk\b/,'chzzk'],
+      [/\bcnui-soop-|\bcnui11-soop-ui\b|\bcnui12-soop\b/,'soop'],
+      [/\bcnui11-twitch-ui\b|\bcnui-tw-|\bcnui12-twitch\b/,'twitch'],
+      [/\bcnui-yt-live\b/,'ytlive'],
+      [/\bcnui-yt-comments\b|\bcnui11-soc-yt\b/,'ytvideo'],
+      [/\bcnui-kick\b/,'kick'],
+      [/\bcnui-tt\b/,'tiktok'],
+      [/\bcnui-sf-ytshorts\b/,'ytshorts'],
+      [/\bcnui-sf-tiktok\b/,'tiktok'],
+      [/\bcnui-sf-chzzkclip\b/,'chzzkclip'],
+      [/\bcnui-sf-soopclip\b/,'soopclip'],
+      [/\bcnui-sf\b/,'ytshorts'],
+      [/\bcnui-mob-lock\b/,'lockscreen'],
+      [/\bcnui-mob\b/,'mobile'],
+      [/\bcnui11-soc-instagram\b|\bcnui-soc-instagram\b/,'instagram'],
+      [/\bcnui11-soc-patreon\b/,'patreon'],
+      [/\bcnui11-soc-rplay\b/,'rplay'],
+      [/\bcnui11-soc-pornhub\b/,'pornhub'],
+      [/\bcnui11-soc-onlyfans\b/,'onlyfans'],
+      [/\bcnui11-soc-feed\b/,'x'],
+      [/\bcnui11-msgroom\b/,'kakao']
+    ];
+    for(const [re,pid] of rules){
+      if(re.test(head))return pid;
+    }
+    const sub=/\bcnui-(?:msg|community|krc|com|fb|mail|dw|pt|md|wk|sys|rt|bc|ps|lf|ai)-([a-z0-9]+)\b/i.exec(head);
+    if(sub){
+      const k=sub[1].toLowerCase();
+      if(k!=='card'&&k!=='row'&&k!=='head'&&k!=='body'&&k!=='board'&&k!=='detail'&&k!=='post'&&k!=='legacyboard'&&k!=='theme'&&k!=='view')return k;
+    }
+    const soc=/\bcnui11-soc-(dc|arca|fm|naver|ruli|reddit|four)\b/i.exec(head);
+    if(soc){
+      const k=soc[1].toLowerCase();
+      return k==='four'?'fourchan':(k==='dc'?'dcminor':k);
+    }
+    return 'general';
+  }
+
+  function cnuiMapRootWinBlocks(html,onWin){
+    if(!html||typeof html!=='string'||!html.includes('cnui-win'))return html;
+    const winRe=/<([a-z][\w:-]*)\b[^>]*\bclass\s*=\s*["'][^"']*\b(?:cnui-win|x-risu-cnui-win)\b[^"']*["'][^>]*>/gi;
+    let cursor=0,out='',m;
+    while((m=winRe.exec(html))!==null){
+      if(m.index<cursor)continue;
+      const close=findBalancedHtmlEnd(html,m.index);
+      if(close<0)continue;
+      out+=html.slice(cursor,m.index)+onWin(html.slice(m.index,close),m[0],m[1]);
+      cursor=close;
+      winRe.lastIndex=close;
+    }
+    return cursor===0?html:out+html.slice(cursor);
+  }
+
+  function attachNaiAutoWindowSlots(html){
+    if(!html||typeof html!=='string'||!html.includes('cnui-win'))return html;
+    if(typeof cnuiNaiRuntimeEnabled!=='function'||!cnuiNaiRuntimeEnabled())return html;
+    if(config?.nai?.promptMode!=='aux_auto')return html;
+    if(typeof cnuiAutoWindowSlotKey!=='function'||typeof renderCnuiAutoSlotByKey!=='function')return html;
+    return cnuiMapRootWinBlocks(html,(block,openTag)=>{
+      if(/\bcnui-nai-standalone\b|\bcnui-nai-stream-stage\b/.test(openTag))return block;
+      const existingMatch=/\bcnui-autoslot-(cnimg_auto_[0-9a-f]{8})\b/.exec(openTag);
+      const autoKey=existingMatch?existingMatch[1]:cnuiAutoWindowSlotKey(block);
+      const pid=cnuiDetectWinPlatformFromBlock(block);
+      const defRatio=typeof naiDefaultRatioForPlatform==='function'?naiDefaultRatioForPlatform(pid,'삽화'):'mild_wide';
+      const updatedOpen=existingMatch
+        ?openTag
+        :openTag.replace(/(\bclass\s*=\s*)(["'])([^"']*)\2/i,(_,pre,q,cls)=>`${pre}${q}${cls} cnui-autoslot-${autoKey}${q}`);
+      let innerAndClose=block.slice(openTag.length);
+      const slotHtml=renderCnuiAutoSlotByKey(autoKey,{platformId:pid,defaultRatio:defRatio});
+      if(slotHtml&&!innerAndClose.includes(`cnui-slot-${autoKey}`)){
+        const lastCloseIdx=innerAndClose.lastIndexOf('</');
+        if(lastCloseIdx>=0){
+          innerAndClose=innerAndClose.slice(0,lastCloseIdx)+slotHtml+innerAndClose.slice(lastCloseIdx);
+        }
+      }
+      return updatedOpen+innerAndClose;
+    });
+  }
   function tagCnuiRootWindows(html){
     if(!html||typeof html!=='string'||!html.includes('cnui'))return html;
     return html.replace(/<([a-z][\w:-]*)\b([^>]*?)\bclass\s*=\s*(["'])([^"']*)\3/gi,(whole,tag,pre,q,cls)=>{

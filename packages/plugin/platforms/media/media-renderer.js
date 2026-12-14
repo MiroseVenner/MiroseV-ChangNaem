@@ -69,7 +69,7 @@
     for (const raw of bodyLines) {
       const t = raw.trim();
       if (!t) continue;
-      if (parseCnuiIllustTag(t)) {
+      if (parseCnuiIllustTag(t, { allowLegacy: true })) {
         media.push(renderCnuiIllustSlot(t, {
           platformId: 'steam',
           layout: 'inline',
@@ -144,7 +144,7 @@
     for (const raw of bodyLines) {
       const t = raw.trim();
       if (!t) continue;
-      if (parseCnuiIllustTag(t)) {
+      if (parseCnuiIllustTag(t, { allowLegacy: true })) {
         scenes.push(renderCnuiIllustSlot(t, {
           platformId: 'webtoon',
           layout: 'inline',
@@ -236,7 +236,7 @@
     for (const raw of bodyLines) {
       const t = raw.trim();
       if (!t) continue;
-      if (parseCnuiIllustTag(t)) {
+      if (parseCnuiIllustTag(t, { allowLegacy: true })) {
         media.push(renderCnuiIllustSlot(t, {
           platformId: 'ott',
           layout: 'inline',
@@ -440,7 +440,7 @@
     if (typeof text !== 'string' || !/[\[［]/.test(text) || !MD_QUICK_RE.test(text)) return text;
     const lines = text.replace(/\r\n?/g, '\n').match(/[^\n]*\n|[^\n]+$/g) || [];
     const out = [];
-    const isMdSpecial = s => /^--?\s+/.test(s) || /^\[(?:설명|소개|정보|장면|컷|삽화|Scene|작가의\s*말|작가후기|후기|줄거리|시놉시스|출연|감독|크리에이터|장르|주요업무|자격요건|우대사항|혜택|복지|경력|학력|스킬|댓글)\b/i.test(s) || !!parseCnuiIllustTag(s);
+    const isMdSpecial = s => /^--?\s+/.test(s) || /^\[(?:설명|소개|정보|장면|컷|삽화|Scene|작가의\s*말|작가후기|후기|줄거리|시놉시스|출연|감독|크리에이터|장르|주요업무|자격요건|우대사항|혜택|복지|경력|학력|스킬|댓글)\b/i.test(s) || !!parseCnuiIllustTag(s, { allowLegacy: true });
     const isOtherBlock = s => (
       isAnyCnuiBlockBoundary(s) ||
       MD_OTHER_HEADER_RE.test(s)

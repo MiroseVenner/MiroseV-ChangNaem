@@ -305,13 +305,16 @@
       <header class="cn-submodal-head">
         <div>
           <h2 id="cnui-manual-title">창냄 v${VERSION} 베타 · 변경 사항 및 사용 설명서</h2>
-          <div class="cn-hint">v0.1.9.3 → v${VERSION} 누적 8개 버전 요약 · by ${BRAND_NAME}</div>
+          <div class="cn-hint">v0.1.9.3 → v${VERSION} 누적 9개 버전 요약 · by ${BRAND_NAME}</div>
         </div>
         <button class="cn-sp-outline-btn sm" id="manual-close-top" type="button">닫기 ✕</button>
       </header>
       <div class="cn-submodal-body">
-        <div class="cn-guide"><strong>v0.1.9.3 → v${VERSION} 베타 누적 변경 요약 (8개 버전: v0.3.0 → v0.4.0 → v0.4.5 → v0.5.0 → v0.5.5 → v0.6.0 → v0.7.0 → v${VERSION})</strong>
-• <strong>NovelAI V5 / V4.5 삽화 생성 엔진 (v0.7.0, 기본 OFF · Zero-Cost)</strong>: 19개 플랫폼 <b>[🖼장면:]</b>·<b>[🖼방송화면:]</b>·<b>[🖼짤방:]</b>·<b>[🖼사진:]</b>·<b>[🖼배경:]</b> 슬롯 자동 렌더링, 다중 API 키 라운드로빈, 내장 14종 그림체 + NAIA <code>.json</code> 프리셋, 랜덤 그림체 그룹·플랫폼별 그림체 매트릭스, 봇별 캐릭터 프롬프트 &amp; V5 Character Reference, 7종 보조 LLM, UI 제외 네거티브 가드, IndexedDB/하이브리드 영구 보관, 생성 로그·갤러리 뷰어.
+        <div class="cn-guide" style="border-color:rgba(245,158,11,.55);background:rgba(245,158,11,.10)"><strong>⚠️ v${VERSION} 업데이트 필수 안내 — 로어북 동기화 필수</strong>
+• 이번 버전은 <strong>NovelAI 삽화 유도 로어북(#328~#330, <code>insertorder: 135</code>, 기존 <code>[장면:]</code>·<code>[사진:]</code> 오버라이드 및 창 내부 배치 예시)</strong>이 갱신되었습니다.
+• 업데이트 후 반드시 <strong>설정 창 하단 [변경 적용]</strong> 또는 <strong>‘🎨 NovelAI 삽화’ 탭 상단의 [로어북 지금 동기화]</strong> 버튼을 눌러 로어북을 <code>v${VERSION}</code>으로 동기화해 주세요. (동기화하지 않으면 구버전 로어북이 남아 LLM이 삽화 태그를 정상 유도하지 못합니다.)</div>
+        <div class="cn-guide"><strong>v0.1.9.3 → v${VERSION} 베타 누적 변경 요약 (v0.3.0 → v0.4.0 → v0.4.5 → v0.5.0 → v0.5.5 → v0.6.0 → v0.7.0 → v0.9.0 → v0.9.1 → v${VERSION})</strong>
+• <strong>NovelAI V5 / V4.5 삽화 생성 엔진 (v0.7.0~v${VERSION}, 기본 OFF · Zero-Cost)</strong>: 19개 플랫폼 <b>[🖼장면:]</b>·<b>[🖼방송화면:]</b>·<b>[🖼짤방:]</b>·<b>[🖼사진:]</b>·<b>[🖼배경:]</b> 및 단독 산문 <b>[🖼삽화:]</b> 슬롯 자동 렌더링, 기존 <b>[장면:]</b>·<b>[사진:]</b>·<b>[짤방:]</b> 태그 자동 삽화 변환 옵션, SafeElement 실시간 페인팅 &amp; 보관함 즉시 복원, 로어북 #328~#330 원클릭 동기화 진단, 다중 API 키 라운드로빈, 내장 14종 그림체 + NAIA <code>.json</code> 프리셋, 랜덤 그림체 그룹·플랫폼별 매트릭스, 봇별 캐릭터 &amp; V5 Reference, 7종 보조 LLM, 생성 로그·갤러리 뷰어.
 • <strong>베타 전환 · 설정 창 개편 · 초기 권한 (v${VERSION})</strong>: 1줄 플러그인 메뉴(창냄) + 상태 알약 배지, RisuPotify 스타일 단일 컬럼 설정 창 &amp; 4종 화면 테마(리스포티파이·장미서재·백합정원·블랙앤화이트), 설치·업데이트 시 초기 4종 권한 일괄 요청(DB 읽기·화면 DOM 제어·채팅 스크립트 훅·DB 쓰기), 네이티브 자동 업데이트(<code>dist/cnui.js</code>).
 • <strong>휴대폰 4기종 프레임 · 모바일 일상 · 숏폼 (v0.3.0)</strong>: 4기종 PNG 휴대폰 베젤(<code>|최신아이폰</code>·<code>|구형아이폰</code>·<code>|최신갤럭시</code>·<code>|구형갤럭시</code>), 모바일 일상 4종(잠금·전화·은행·메모/지도/배달), 숏폼 4종(유튜브 쇼츠·틱톡·치지직/숲 클립).
 • <strong>모바일/PC 듀얼 뷰 &amp; 외부 프레임 4종 (v0.4.0~v0.5.5)</strong>: <code>|모바일</code>/<code>|PC</code>, <code>|PC브라우저</code>·<code>|윈도우창</code>·<code>|맥창</code>·<code>|토르브라우저</code>, 휴대폰 4기종 실비율 고정·내부 스크롤.
@@ -374,8 +377,11 @@
     for(const page of Object.keys(PLATFORM_PAGES))if(!!base.realNames?.[page]!==!!next.realNames?.[page])count++;
     if(!equal(base.venusVfx,next.venusVfx))count++;
     if(!equal(base.allowedBots,next.allowedBots))count++;
-    const naiChanged=!equal(base.nai||null,next.nai||null);
-    if(naiChanged)count++;
+    const naiLegacyUpgradeDiff=!!base.nai?.autoUpgradeLegacyTags!==!!next.nai?.autoUpgradeLegacyTags;
+    if(naiLegacyUpgradeDiff)count++;
+    const baseNaiRest=base.nai?{...base.nai,autoUpgradeLegacyTags:undefined}:null;
+    const nextNaiRest=next.nai?{...next.nai,autoUpgradeLegacyTags:undefined}:null;
+    if(!equal(baseNaiRest,nextNaiRest))count++;
     const cssNeedsUpdate=base.enabled!==next.enabled||base.autoRuntimeCss!==next.autoRuntimeCss||base.venusBlessing!==next.venusBlessing||!!base.fullCssCompat!==!!next.fullCssCompat||!!base.nai?.enabled!==!!next.nai?.enabled||(!next.fullCssCompat&&!equal(base.platformSelections,next.platformSelections));
     const loreNeedsSync=!equal(base.platformSelections,next.platformSelections)||!equal(base.loreChoices,next.loreChoices)||base.loreChoiceMode!==next.loreChoiceMode||base.atmosphere!==next.atmosphere||!equal(base.realNames,next.realNames)||!equal(base.customNames,next.customNames)||!!base.nai?.enabled!==!!next.nai?.enabled||(base.nai?.promptMode||'aux_convert')!==(next.nai?.promptMode||'aux_convert');
     return {count,cssNeedsUpdate,loreNeedsSync};
@@ -772,7 +778,7 @@
     let cssState='unknown',cssChoice='install',cssPlan=null,cssRefreshing=false,lastCssSnapshot=null;
     let wizardStep=0,wizardDraft=null,wizardSelectedHost=hostPreference==='risuai'||hostPreference==='pocketrisu'?hostPreference:'';
     let venusTabReady=false,naiTabReady=false,loreTokensEnriched=false,committingDraft=false;
-    let naiAuthDraft=null,naiAuthDirty=false,naiSelectedBotId='',naiEditingStyleId='';
+    let naiAuthDraft=null,naiAuthDirty=false,naiSelectedBotId='',naiEditingStyleId='',naiLoreDiag=null;
     const wizardSteps=[...root.querySelectorAll('[data-wizard-step]')];
 
     function applyThemePreview(themeId){
@@ -831,6 +837,55 @@
       rerenderVvfxPreview();
     }
 
+    function updateNaiLoreBadgeDom(){
+      const badgeEl=$('nai-lore-sync-badge'),descEl=$('nai-lore-sync-desc');
+      if(!badgeEl||!descEl)return;
+      const fmtIds=ids=>ids.length?ids.map(id=>CNUI_NAI_LORE_LABELS[id]||id).join(', '):'없음(전부 비활성)';
+      if(!naiLoreDiag){
+        badgeEl.textContent='확인 중';
+        badgeEl.className='cn-sp-badge muted';
+        descEl.textContent='로어북 #328~#330 동기화 상태를 확인하고 있습니다...';
+        return;
+      }
+      const draftHasKey=Array.isArray(naiAuthDraft?.keys)&&naiAuthDraft.keys.some(k=>k&&k.enabled!==false&&String(k.token||'').trim().length>0);
+      const draftRuntimeOn=!!(draft.nai?.enabled&&draftHasKey);
+      const draftExpected=computeExpectedNaiLoreIds(draft,draftRuntimeOn);
+      if(!naiLoreDiag.installed){
+        badgeEl.textContent='미설치';
+        badgeEl.className='cn-sp-badge warn';
+        descEl.textContent=naiLoreDiag.summaryText;
+        return;
+      }
+      if(!naiLoreDiag.hasNaiEntries||compareVersions(naiLoreDiag.version,CNUI_LORE_VERSION)<0){
+        badgeEl.textContent='업그레이드 필요';
+        badgeEl.className='cn-sp-badge warn';
+        descEl.textContent=naiLoreDiag.summaryText;
+        return;
+      }
+      const draftMatchesDb=naiLoreDiag.activeNaiIds.length===draftExpected.length&&draftExpected.every(id=>naiLoreDiag.activeNaiIds.includes(id));
+      if(!draftMatchesDb){
+        const pending=(!!draft.nai?.enabled!==!!config.nai?.enabled)||((draft.nai?.promptMode||'aux_convert')!==(config.nai?.promptMode||'aux_convert'))||naiAuthDirty;
+        badgeEl.textContent=pending?'변경 대기 · 동기화 필요':'동기화 필요';
+        badgeEl.className='cn-sp-badge warn';
+        descEl.textContent=`선택 모드 기준 필요: [${fmtIds(draftExpected)}] (현재 DB 활성: [${fmtIds(naiLoreDiag.activeNaiIds)}]) · [로어북 지금 동기화] 또는 [변경 적용]을 눌러 반영하세요.`;
+        return;
+      }
+      badgeEl.textContent='동기화됨';
+      badgeEl.className='cn-sp-badge';
+      descEl.textContent=naiLoreDiag.summaryText;
+    }
+
+    async function refreshNaiLoreStatus(){
+      if(typeof naiInspectLoreSyncStatus!=='function')return null;
+      try{
+        naiLoreDiag=await naiInspectLoreSyncStatus();
+      }catch(err){
+        naiLoreDiag={installed:false,version:'',totalEntries:0,hasNaiEntries:false,activeNaiIds:[],expectedActiveIds:[],synced:false,summaryText:'로어북 상태 확인 실패: '+(err?.message||err)};
+      }
+      updateNaiLoreBadgeDom();
+      return naiLoreDiag;
+    }
+
     async function ensureNaiTabReady(forceReloadAuth=false){
       if(!naiAuthDraft||forceReloadAuth){
         try{
@@ -840,6 +895,7 @@
       }
       naiTabReady=true;
       renderNaiTab();
+      await refreshNaiLoreStatus();
     }
 
     function naiStyleSelectOptions(selectedVal,allowEmpty=false,emptyLabel='(상위 설정 상속)'){
@@ -876,7 +932,19 @@
         <section class="cn-sp-section">
           <h2 class="cn-sp-sec-head"><span class="cn-sp-sec-head-left">1. 기본 설정 & 다중 API 키 관리 <span class="cn-sp-badge ${n.enabled?'':'muted'}">${n.enabled?'ON':'OFF'}</span></span></h2>
           <div class="cn-sp-inset">
+            <div class="cn-nai-item" id="nai-lore-sync-card">
+              <div class="cn-row-between" style="gap:10px;flex-wrap:wrap">
+                <div class="cn-sp-row-text" style="flex:1;min-width:210px">
+                  <span class="cn-sp-row-title">로어북 NAI 지시 상태 (#328~#330) <span class="cn-sp-badge muted" id="nai-lore-sync-badge">확인 중</span></span>
+                  <span class="cn-sp-row-desc" id="nai-lore-sync-desc">로어북 #328~#330 동기화 상태를 확인하고 있습니다...</span>
+                </div>
+                <div class="cn-row">
+                  <button type="button" class="cn-btn primary sm" id="nai-lore-sync-now">로어북 지금 동기화</button>
+                </div>
+              </div>
+            </div>
             ${settingsToggle('nai-enabled','NovelAI 삽화 생성 활성화','켜고 유효한 API 키를 등록하면 채팅 내 [🖼...] 슬롯을 자동으로 렌더링합니다. 끄면 비용·IPC·CSS 0.',n.enabled)}
+            ${settingsToggle('nai-auto-legacy','기존 [장면:]·[사진:]·[짤방:] 태그도 자동 삽화 변환 (권장)','메인 AI가 🖼 기호 없이 기존 [장면: ...]·[사진: ...]·[짤방: ...]·[방송화면: ...] 태그를 출력해도 자동으로 NovelAI 삽화로 변환합니다.',n.autoUpgradeLegacyTags!==false)}
             <div class="cn-grid-2">
               <div class="cn-field"><label for="nai-prompt-mode">프롬프트 생성 모드</label><select class="cn-sp-select full" id="nai-prompt-mode">
                 <option value="aux_convert" ${n.promptMode==='aux_convert'?'selected':''}>보조 모델 변환 (권장 · 태그 자동 번역)</option>
@@ -1045,7 +1113,7 @@
           <div class="cn-sp-inset">
             <div id="nai-vault-stats" class="cn-status-box">통계 불러오는 중...</div>
             <div class="cn-lore-toolbar">
-              <input type="search" id="nai-log-search" class="cn-lore-search" placeholder="프롬프트·플랫폼·시드 검색">
+              <input type="search" id="nai-log-search" class="cn-lore-search" placeholder="장면 묘사·그림체·프롬프트·플랫폼·시드 검색">
               <select id="nai-log-plat" class="cn-sp-select" style="min-width:120px"><option value="">전체 플랫폼</option>${PLATFORM_IDS.map(id=>`<option value="${esc(id)}">${esc(PLATFORM_INDEX[id].ko)}</option>`).join('')}</select>
               <button type="button" class="cn-sp-outline-btn sm" id="nai-log-refresh">새로고침</button>
               <button type="button" class="cn-sp-outline-btn sm" id="nai-log-prune">오래된 로그 정리</button>
@@ -1078,15 +1146,47 @@
         </section>`;
 
       bindNaiTabEvents();
+      updateNaiLoreBadgeDom();
       renderNaiLogsView();
     }
 
     function bindNaiTabEvents(){
       const n=draft.nai;
-      const touch=()=>{updateStatus();refreshPendingBar();};
+      const touch=()=>{updateStatus();refreshPendingBar();updateNaiLoreBadgeDom();};
       const bindVal=(id,fn)=>{const el=$(id);if(el)el.onchange=()=>{fn(el);touch();};};
       bindVal('nai-enabled',el=>{n.enabled=!!el.checked;renderNaiTab();});
+      bindVal('nai-auto-legacy',el=>{n.autoUpgradeLegacyTags=!!el.checked;});
       bindVal('nai-prompt-mode',el=>{n.promptMode=el.value;});
+      if($('nai-lore-sync-now'))$('nai-lore-sync-now').onclick=async()=>{
+        const btn=$('nai-lore-sync-now');btn.disabled=true;
+        try{
+          const host=activeHost();
+          if(host.kind==='unknown')throw new Error('고급 설정에서 실행 환경(RisuAI / PocketRisu)을 먼저 선택해 주세요.');
+          if(host.kind==='risuai'&&!cnuiGrantedPerms.has('dbWrite')){
+            await requestAllCnuiPermissions('로어북 NAI 지시 동기화',{requireDbWrite:true});
+          }
+          if(host.kind==='pocketrisu'&&!pocketLoreSessionConsent){
+            if(!window.confirm('PocketRisu에 창냄 로어북(#328~#330 NAI 지시 포함)을 설치/동기화할까요?'))return;
+            pocketLoreSessionConsent=true;
+          }
+          if(refreshPendingBar().count>0){
+            await commitDraftChanges({quiet:true});
+          }
+          const cur=await naiInspectLoreSyncStatus();
+          if(!cur.installed||!cur.hasNaiEntries||compareVersions(cur.version,CNUI_LORE_VERSION)<0){
+            const up=await installOrUpgradeLoreModule({userConfirmed:true});
+            if($('lorestatus'))$('lorestatus').textContent=up.message;
+          }
+          await queueLoreSync();
+          if($('lorestatus'))$('lorestatus').textContent=loreSyncState;
+          updateStatus();
+          await refreshNaiLoreStatus();
+          if($('adv-lore-viewer')?.open)await renderLoreViewer();
+          msg(naiLoreDiag?.synced?'로어북 NAI 지시(#328~#330) 동기화를 완료했습니다.':(naiLoreDiag?.summaryText||loreSyncState));
+        }catch(err){
+          msg('로어북 동기화 실패: '+(err?.message||String(err)));
+        }finally{btn.disabled=false;}
+      };
       bindVal('nai-model',el=>{n.model=el.value;renderNaiTab();});
       bindVal('nai-res-tier',el=>{n.resolutionTier=el.value;});
       bindVal('nai-max-turn',el=>{n.maxPerTurn=Math.min(20,Math.max(0,Math.round(Number(el.value)||0)));});
@@ -1117,7 +1217,7 @@
       };
       root.querySelectorAll('[data-nai-key-toggle]').forEach(el=>el.onchange=()=>{
         const k=(naiAuthDraft.keys||[]).find(x=>x.id===el.dataset.naiKeyToggle);
-        if(k){k.enabled=!!el.checked;naiAuthDirty=true;refreshPendingBar();}
+        if(k){k.enabled=!!el.checked;naiAuthDirty=true;refreshPendingBar();updateNaiLoreBadgeDom();}
       });
       root.querySelectorAll('[data-nai-key-del]').forEach(el=>el.onclick=()=>{
         naiAuthDraft.keys=(naiAuthDraft.keys||[]).filter(x=>x.id!==el.dataset.naiKeyDel);
@@ -1329,19 +1429,24 @@
         const plat=String($('nai-log-plat')?.value||'').trim();
         const logs=typeof naiListLogs==='function'?naiListLogs({search:q,platform:plat}):[];
         if(!logs.length){listEl.innerHTML='<p class="cn-hint">조건에 맞는 생성 로그가 없습니다.</p>';return;}
-        listEl.innerHTML=logs.slice(0,60).map(l=>`<div class="cn-nai-log-card" data-log-id="${esc(l.id)}">
+        const styleNameMap=new Map([...(Array.isArray(NAI_BUILTIN_STYLES)?NAI_BUILTIN_STYLES:[]),...(Array.isArray(draft.nai?.customStyles)?draft.nai.customStyles:[])].map(s=>[s.id,s.name]));
+        listEl.innerHTML=logs.slice(0,60).map(l=>{
+          const resolvedStyle=l.styleName||styleNameMap.get(l.styleId)||l.styleId||'기본';
+          const descText=typeof l.desc==='string'?l.desc.trim():'';
+          return `<div class="cn-nai-log-card" data-log-id="${esc(l.id)}">
           <div class="cn-nai-log-thumb" data-log-thumb="${esc(l.slotKey)}"><span class="cn-hint">미리보기 로딩...</span></div>
           <div class="cn-nai-log-body">
             <div><b>${esc(l.platform||'general')}</b> · ${esc(l.modelKey||'')} · ${l.width||0}×${l.height||0} · ${esc((l.format||'webp').toUpperCase())} (${Math.round((l.byteLength||0)/1024)}KB)</div>
-            <div>시드: <b>${esc(l.seed||'')}</b> · 그림체: ${esc(l.styleName||l.styleId||'')}</div>
-            <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(l.prompt||'')}">${esc((l.prompt||'').slice(0,90))}</div>
+            <div>그림체: <b>${esc(resolvedStyle)}</b> · 시드: <b>${esc(l.seed||'-')}</b></div>
+            ${descText?`<div style="font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(descText)}">장면: ${esc(descText.slice(0,85))}</div>`:''}
+            <div class="cn-hint" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(l.prompt||'')}">${esc((l.prompt||'').slice(0,90))}</div>
             <div class="cn-row" style="margin-top:auto;padding-top:4px">
               <button type="button" class="cn-sp-outline-btn sm" data-log-dl="${esc(l.slotKey)}">다운로드</button>
               <button type="button" class="cn-sp-outline-btn sm" data-log-regen="${esc(l.id)}">재생성</button>
               <button type="button" class="cn-sp-outline-btn danger sm" data-log-del="${esc(l.id)}">삭제</button>
             </div>
           </div>
-        </div>`).join('');
+        </div>`;}).join('');
         listEl.querySelectorAll('[data-log-thumb]').forEach(async holder=>{
           const item=typeof naiLoadSlotImage==='function'?await naiLoadSlotImage(holder.dataset.logThumb):null;
           if(item&&item.dataUri)holder.innerHTML=`<img src="${esc(item.dataUri)}" alt="">`;
@@ -1450,7 +1555,10 @@
         await refreshHostSettingTitle(lastCssSnapshot?.report||null);
         refreshPendingBar();
         updateStatus();
-        if(naiTabReady)renderNaiTab();
+        if(naiTabReady){
+          await refreshNaiLoreStatus();
+          renderNaiTab();
+        }
         if(!quiet)msg(`변경 사항 ${diff.count}건을 일괄 적용했습니다.`);
         return true;
       }catch(error){

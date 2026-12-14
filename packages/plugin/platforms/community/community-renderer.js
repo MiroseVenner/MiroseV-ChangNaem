@@ -153,7 +153,7 @@
     };
     for(const bl of body){
       const bt=bl.trim();
-      if(parseCnuiIllustTag(bt)){
+      if(parseCnuiIllustTag(bt, { allowLegacy: true })){
         flushBodyBuf();
         bodySegs.push(renderCnuiIllustSlot(bt,{platformId:meta.k,layout:'inline',defaultRatio:'mild_wide',ordinal:bodyNaiOrd++}));
       }else{
@@ -178,7 +178,7 @@
         while(end<lines.length){const l=lines[end].replace(/[\r\n]+$/,'');
           if(rowRe.test(l)){rows.push(l.trim());end++;continue;}
           if(allowReply&&rows.length){
-            if(parseCnuiIllustTag(l.trim())){rows[rows.length-1]+='\n'+l.trim();end++;continue;}
+            if(parseCnuiIllustTag(l.trim(), { allowLegacy: true })){rows[rows.length-1]+='\n'+l.trim();end++;continue;}
             const emb=consumeForeignEmbedLines(lines,end);
             if(emb){
               const nextLine=(lines[emb.endIdx+1]||'').replace(/[\r\n]+$/,'');

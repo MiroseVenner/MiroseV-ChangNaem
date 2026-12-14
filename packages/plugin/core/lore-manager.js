@@ -1,7 +1,7 @@
   const CATALOG_NAMESPACE = 'icui124_lore_catalog';
   const CNUI_LORE_MODULE_ID = 'cnui-lorebook-module-v1';
   const CNUI_LORE_NAMESPACE = 'cnui_lore_catalog';
-  const CNUI_LORE_VERSION = '0.9.0';
+  const CNUI_LORE_VERSION = '0.9.2';
   const CNUI_LORE_COUNTS = {syntax:169,realism:161,total:330};
   const CNUI_KNOWN_LORE_IDS = new Set([
     CNUI_LORE_MODULE_ID,
@@ -96,7 +96,7 @@
     const nm=/(?:v|버전\s*)?(\d+\.\d+\.\d+(?:\.\d+)?)/.exec(String(module?.name||''));
     if(nm)return nm[1];
     const len=list(module?.lorebook).length;
-    if(len===330)return '0.7.0';
+    if(len===330)return '0.9.2';
     if(len===327||len===321)return '0.6.0';
     if(len===295)return '0.5.5';
     if(len===281)return '0.5.0';
@@ -621,6 +621,81 @@
     for(let i=0;i<len;i++)out[6+i]=RPACK_ENC[jsonBytes[i]];
     out[6+len]=0x00;
     return out;
+  }
+
+  const CNUI_NAI_LORE_IDS = ['cnui-nai-s-guide-aux','cnui-nai-s-guide-main','cnui-nai-r-realism'];
+  const CNUI_NAI_LORE_LABELS = {
+    'cnui-nai-s-guide-aux':'#328 보조변환(S)',
+    'cnui-nai-s-guide-main':'#329 메인직접(S)',
+    'cnui-nai-r-realism':'#330 현실성(R)'
+  };
+  function computeExpectedNaiLoreIds(cfgOverride=null,runtimeOnOverride=null){
+    const cfg=cfgOverride||config;
+    const runtimeOn=typeof runtimeOnOverride==='boolean'
+      ?runtimeOnOverride
+      :(typeof cnuiNaiRuntimeEnabled==='function'&&cnuiNaiRuntimeEnabled());
+    if(!runtimeOn)return [];
+    const pMode=cfg?.nai?.promptMode||'aux_convert';
+    if(pMode==='aux_auto')return [];
+    if(pMode==='main_direct')return ['cnui-nai-s-guide-main','cnui-nai-r-realism'];
+    return ['cnui-nai-s-guide-aux','cnui-nai-r-realism'];
+  }
+  async function naiInspectLoreSyncStatus(){
+    const expectedActiveIds=computeExpectedNaiLoreIds();
+    const fmtIds=ids=>ids.length?ids.map(id=>CNUI_NAI_LORE_LABELS[id]||id).join(', '):'없음(전부 비활성)';
+    try{
+      const db=await readLoreDb();
+      const matches=findChangNaemLoreModules(db.modules);
+      if(!matches.length){
+        return {
+          installed:false,version:'',totalEntries:0,hasNaiEntries:false,
+          activeNaiIds:[],expectedActiveIds,synced:false,
+          summaryText:`창냄 로어북 미설치 · [로어북 지금 동기화]를 누르면 v${CNUI_LORE_VERSION} 로어북(#328~#330 포함)을 자동 설치합니다.`
+        };
+      }
+      if(matches.length>1){
+        return {
+          installed:true,version:matches.map(m=>m.info.version).join(', '),
+          totalEntries:list(matches[0].module?.lorebook).length,hasNaiEntries:false,
+          activeNaiIds:[],expectedActiveIds,synced:false,
+          summaryText:`창냄 로어북 중복(${matches.length}개) 감지 · 모듈 목록에서 1개만 남긴 뒤 동기화해 주세요.`
+        };
+      }
+      const [{module,info}]=matches;
+      const entries=list(module.lorebook);
+      const totalEntries=entries.length;
+      const naiEntries=CNUI_NAI_LORE_IDS.map(id=>entries.find(e=>e?.id===id)).filter(Boolean);
+      const hasNaiEntries=naiEntries.length===CNUI_NAI_LORE_IDS.length;
+      const activeNaiIds=naiEntries.filter(e=>{
+        const body=String(e.content||'');
+        return e.icuiEntryEnabled!==undefined?!!e.icuiEntryEnabled:!body.startsWith(LORE_DISABLED_DIRECTIVE);
+      }).map(e=>e.id);
+      const idsMatch=hasNaiEntries && activeNaiIds.length===expectedActiveIds.length && expectedActiveIds.every(id=>activeNaiIds.includes(id));
+      const isLatest=compareVersions(info.version,CNUI_LORE_VERSION)>=0;
+      const synced=idsMatch && isLatest;
+      const att=moduleAttachmentSummary(db,module);
+      const linkNote=att.global?' · 전역 연결됨':att.personaCount>0?` · 페르소나 ${att.personaCount}개 연결`:' · 전역 미연결(개별 봇 연결 가능)';
+      let summaryText='';
+      if(!hasNaiEntries){
+        summaryText=`구버전 로어북(v${info.version||'?'}, ${totalEntries}개)에 NAI 항목(#328~#330)이 없습니다 · [로어북 지금 동기화]로 v${CNUI_LORE_VERSION} 업그레이드 필요`;
+      }else if(!isLatest){
+        summaryText=`구버전 로어북(v${info.version}) 감지 · v${CNUI_LORE_VERSION} [🖼...] 우선순위(135) 반영을 위해 [로어북 지금 동기화]를 눌러 주세요.`;
+      }else if(!idsMatch){
+        summaryText=`로어북 #328~#330 동기화 필요 · 현재 활성 [${fmtIds(activeNaiIds)}] → 필요 [${fmtIds(expectedActiveIds)}]`;
+      }else{
+        summaryText=`로어북 v${info.version} 동기화 완료 · 활성 [${fmtIds(activeNaiIds)}]${linkNote}`;
+      }
+      return {
+        installed:true,version:info.version,totalEntries,hasNaiEntries,
+        activeNaiIds,expectedActiveIds,synced,summaryText
+      };
+    }catch(error){
+      return {
+        installed:false,version:'',totalEntries:0,hasNaiEntries:false,
+        activeNaiIds:[],expectedActiveIds,synced:false,
+        summaryText:'로어북 상태 조회 실패: '+(error?.message||String(error))
+      };
+    }
   }
 
   async function inspectLorebookForViewer(){

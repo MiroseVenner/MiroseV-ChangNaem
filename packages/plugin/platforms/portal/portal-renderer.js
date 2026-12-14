@@ -138,7 +138,7 @@
         continue;
       }
 
-      if (parseCnuiIllustTag(t)) {
+      if (parseCnuiIllustTag(t, { allowLegacy: true })) {
         flushText();
         blocks.push(renderCnuiIllustSlot(t, {
           platformId: 'namuwiki',
@@ -240,7 +240,7 @@
       if (!t) { flush(); continue; }
       const emb = consumeForeignEmbedLines(lines, idx);
       if (emb) { flush(); bodyBlocks.push(`<div class="cnui-pt-embed">${emb.raw}</div>`); idx = emb.endIdx; continue; }
-      if (parseCnuiIllustTag(t)) {
+      if (parseCnuiIllustTag(t, { allowLegacy: true })) {
         flush();
         bodyBlocks.push(renderCnuiIllustSlot(t, {
           platformId: 'news',

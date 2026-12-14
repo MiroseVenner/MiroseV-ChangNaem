@@ -73,7 +73,7 @@
     for (const raw of bodyLines) {
       const s = raw.trim();
       if (!s) continue;
-      if (parseCnuiIllustTag(s)) {
+      if (parseCnuiIllustTag(s, { allowLegacy: true })) {
         const slotHtml = renderCnuiIllustSlot(s, {
           platformId: 'lockscreen',
           layout: 'bg',
@@ -502,7 +502,7 @@
     if (typeof text !== 'string' || !/[\[［]/.test(text) || !MOB_QUICK_RE.test(text)) return text;
     const lines = text.replace(/\r\n?/g, '\n').match(/[^\n]*\n|[^\n]+$/g) || [];
     const out = [];
-    const isMobRow = s => /^--?\s+/.test(s) || /^\[(?:메모|녹음|요약|Note|요청사항|배달주소|주소|라이더|안내)\s*[:：]/i.test(s) || !!parseCnuiIllustTag(s);
+    const isMobRow = s => /^--?\s+/.test(s) || /^\[(?:메모|녹음|요약|Note|요청사항|배달주소|주소|라이더|안내)\s*[:：]/i.test(s) || !!parseCnuiIllustTag(s, { allowLegacy: true });
     for (let i = 0; i < lines.length;) {
       const meta = parseMobileHeader(lines[i]);
       if (!meta || !enabled('mobile', meta.cfgKey)) {

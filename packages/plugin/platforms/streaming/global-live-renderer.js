@@ -87,7 +87,7 @@
           if(!line){empty++;j++;if(empty>=2)break;continue;}
           if(KICK_HEADER.test(line) || GL_OTHER_HEADER.test(line))break;
           empty = 0;
-          if(parseCnuiIllustTag(line)){
+          if(parseCnuiIllustTag(line, { allowLegacy: true })){
             streamFrames.push(renderCnuiStreamFrame(line,{platformId:'kick',brandLabel:'Kick',viewers,title:'',ordinal:streamFrames.length}));
             found=true;j++;continue;
           }
@@ -180,7 +180,7 @@
           if(!line){empty++;j++;if(empty>=2)break;continue;}
           if(TT_HEADER.test(line) || GL_OTHER_HEADER.test(line))break;
           empty = 0;
-          if(parseCnuiIllustTag(line)){
+          if(parseCnuiIllustTag(line, { allowLegacy: true })){
             streamFrames.push(renderCnuiStreamFrame(line,{platformId:'tiktok',brandLabel:'TikTok LIVE',viewers,title:'',ordinal:streamFrames.length}));
             found=true;j++;continue;
           }

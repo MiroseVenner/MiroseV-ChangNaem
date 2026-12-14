@@ -136,7 +136,7 @@
         if(!cur){if(j === i+1 && empty === 0)doubleSpaced = true;empty++;if(empty>=2)break;j++;continue;}
         if(parseAiHeader(cur) || (typeof isMessengerHeader === 'function' && isMessengerHeader(cur)) || /^#{1,6}\s+|^-{3,}$|^```/.test(cur) || /^\[(?:치지직|CHZZK|SOOP|숲|Twitch|트위치|YouTube|유튜브|Kick|킥|TikTok|틱톡|디시인사이드|아카라이브|에펨코리아|펨코|네이버카페|루리웹|Reddit|4chan|A챤네루|X\||Twitter\||비너스|윈도우\s*팝업|맥\s*팝업|터미널|슬랙|노션|GitHub)/i.test(cur))break;
         if(isNai){
-          const naiTag = parseCnuiIllustTag(cur)
+          const naiTag = parseCnuiIllustTag(cur, { allowLegacy: true })
             ? cur
             : (/^[\[［]\s*🖼\uFE0F?\s*이미지(?:\||｜|\s*[:：])/.test(cur) ? cur.replace(/^([\[［]\s*🖼\uFE0F?\s*)이미지/, '$1삽화') : null);
           if(naiTag){empty=0;turns.push({role:'nai-illust',body:naiTag,thinks:[]});j++;continue;}

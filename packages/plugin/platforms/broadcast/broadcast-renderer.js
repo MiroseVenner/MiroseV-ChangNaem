@@ -69,7 +69,7 @@
       const raw = String(lines[i] ?? '').trimEnd();
       const t = raw.trim();
       if (!t) continue;
-      if (parseCnuiIllustTag(t)) {
+      if (parseCnuiIllustTag(t, { allowLegacy: true })) {
         scenes.push(renderCnuiIllustSlot(t, {
           platformId: 'cctv',
           layout: 'inline',
@@ -151,7 +151,7 @@
       const raw = String(lines[i] ?? '').trimEnd();
       const t = raw.trim();
       if (!t) continue;
-      if (parseCnuiIllustTag(t)) {
+      if (parseCnuiIllustTag(t, { allowLegacy: true })) {
         stageBlocks.push(renderCnuiIllustSlot(t, {
           platformId: 'tvnews',
           layout: 'inline',
