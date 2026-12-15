@@ -205,64 +205,270 @@
 
   function cnuiRenderCommunityCommentBody(text, meta, ordRef){
     const raw=String(text||'');
+    const search=meta?.search||'';
+    const platformId=meta?.k||'general';
+    const ref=ordRef||{n:100};
     if(cnuiHasIllustCandidate(raw)&&typeof CNUI_ILLUST_TAG_RE!=='undefined'){
       const re=cnuiIllustScanRe();
       let cursor=0,out='',m;
       while((m=re.exec(raw))){
         if(!m[0].includes('🖼')&&!parseCnuiIllustTag(m[0],{allowLegacy:true}))continue;
         const before=raw.slice(cursor,m.index);
-        if(before)out+=formatWithForeignEmbeds(before,seg=>communityPlainText(seg,meta.search).replace(/\r?\n/g,'<br>'));
-        out+=renderCnuiIllustSlot(m[0],{platformId:meta.k,layout:'inline',defaultRatio:'mild_wide',ordinal:ordRef.n++});
+        if(before)out+=formatWithForeignEmbeds(before,seg=>communityPlainText(seg,search).replace(/\r?\n/g,'<br>'));
+        out+=renderCnuiIllustSlot(m[0],{platformId,layout:'inline',defaultRatio:'mild_wide',ordinal:ref.n++});
         cursor=m.index+m[0].length;
       }
       if(cursor>0){
         const tail=raw.slice(cursor);
-        if(tail)out+=formatWithForeignEmbeds(tail,seg=>communityPlainText(seg,meta.search).replace(/\r?\n/g,'<br>'));
+        if(tail)out+=formatWithForeignEmbeds(tail,seg=>communityPlainText(seg,search).replace(/\r?\n/g,'<br>'));
         return out;
       }
     }
-    return formatWithForeignEmbeds(raw,seg=>communityPlainText(seg,meta.search).replace(/\r?\n/g,'<br>'));
+    return formatWithForeignEmbeds(raw,seg=>communityPlainText(seg,search).replace(/\r?\n/g,'<br>'));
+  }
+
+  function cnuiParsePostDetailLines(lines, opts = {}){
+    const allowImplicitBody=!!opts.allowImplicitBody;
+    let author='',stamp='',category='',location='',likes='',cert='';
+    const bodyLines=[];
+    const comments=[];
+    let inComments=false,sawBody=false,sawComments=false;
+    for(let idx=0;idx<lines.length;idx++){
+      const line=String(lines[idx]??'').trimEnd();
+      const trimmed=line.trim();
+      if(!inComments&&!sawBody){
+        if(!trimmed)continue;
+        if(/^작성자\s*[:：]/.test(trimmed)){author=trimmed.split(/[:：]/).slice(1).join(':').trim();continue;}
+        if(/^(?:시각|시간|작성일)\s*[:：]/.test(trimmed)){stamp=trimmed.split(/[:：]/).slice(1).join(':').trim();continue;}
+        if(/^(?:분류|말머리)\s*[:：]/.test(trimmed)){category=trimmed.split(/[:：]/).slice(1).join(':').trim();continue;}
+        if(/^위치\s*[:：]/.test(trimmed)){location=trimmed.split(/[:：]/).slice(1).join(':').trim();continue;}
+        if(/^(?:좋아요|공감)\s*[:：]/.test(trimmed)){likes=trimmed.split(/[:：]/).slice(1).join(':').trim();continue;}
+        if(/^인증\s*[:：]/.test(trimmed)){cert=trimmed.split(/[:：]/).slice(1).join(':').trim();continue;}
+      }
+      if(/^본문\s*[:：]/.test(trimmed)){
+        sawBody=true;
+        inComments=false;
+        const inline=trimmed.split(/[:：]/).slice(1).join(':').trim();
+        if(inline)bodyLines.push(inline);
+        continue;
+      }
+      if(/^\[댓글\]$/i.test(trimmed)){
+        inComments=true;
+        sawComments=true;
+        continue;
+      }
+      if(inComments){
+        if(!trimmed)continue;
+        const emb=consumeForeignEmbedLines(lines,idx);
+        if(emb){
+          if(comments.length)comments[comments.length-1].text+='\n'+emb.raw;
+          else bodyLines.push(emb.raw);
+          idx=emb.endIdx;
+          continue;
+        }
+        if(!cnuiParseCommunityCommentLine(trimmed,author,comments)){
+          if(opts.strictComments!==false&&!allowImplicitBody)return null;
+          if(comments.length)comments[comments.length-1].text+='\n'+trimmed;
+        }
+      }else if(sawBody||allowImplicitBody){
+        if(!sawBody&&!trimmed)continue;
+        if(!sawBody)sawBody=true;
+        if(parseCnuiIllustTag(trimmed,{allowLegacy:true})){
+          bodyLines.push(trimmed);
+          continue;
+        }
+        const emb=consumeForeignEmbedLines(lines,idx);
+        if(emb){bodyLines.push(emb.raw);idx=emb.endIdx;continue;}
+        bodyLines.push(line);
+      }else if(trimmed){
+        return null;
+      }
+    }
+    return {author,stamp,category,location,likes,cert,bodyLines,comments,sawBody,sawComments};
+  }
+
+  function isCnuiPostStartHeader(line){
+    const s=String(line||'').trim();
+    if(!s||(!s.includes('[')&&!s.includes('［')))return false;
+    if(communityHeader(s)?.type==='post')return true;
+    if(typeof socParseHeader==='function'&&socParseHeader(s)?.detail)return true;
+    if(typeof parseFandomBlogHeader==='function'){
+      const fb=parseFandomBlogHeader(s);
+      if(fb&&fb.fields.some(f=>/^(?:게시글|포스트|Post)\s*[:：=]/i.test(f)))return true;
+    }
+    if(typeof parseDarkwebHeader==='function'){
+      const dw=parseDarkwebHeader(s);
+      if(dw&&dw.key==='dwforum'&&dw.fields.some(f=>/^(?:게시글|스레드|Post)\s*[:：=]/i.test(f)))return true;
+    }
+    if(typeof parseCommerceHeader==='function'){
+      const com=parseCommerceHeader(s);
+      if(com&&com.kind==='karrot-life'&&com.fields.some(f=>/^(?:게시글|Post)\s*[:：=]/i.test(f)))return true;
+    }
+    return false;
+  }
+
+  function cnuiRenderDomesticAuthor(raw, k, opts = {}){
+    const s=String(raw||'').trim();
+    if(CNUI_DC_KEYS.has(k)){
+      let name=s,badge='',ipHtml='';
+      const ipm=/^(.*?)\s*\((\d{1,3}\.\d{1,3})\)\s*$/.exec(name);
+      if(ipm){
+        name=ipm[1].trim()||'ㅇㅇ';
+        ipHtml=`<span class="cnui-cd-ip">(${esc(ipm[2])})</span>`;
+      }else{
+        const dcOpts=[['주딱','chief','◆'],['파딱','sub','◆'],['고정','fixed','●'],['반고정','semi','◆']];
+        for(const [lbl,style,icon] of dcOpts){
+          if(name.includes('('+lbl+')')){
+            name=name.replace('('+lbl+')','').trim()||lbl;
+            badge=`<span class="cnui11-soc-dc-badge cnui11-soc-dc-${style}">${icon}</span>`;
+            break;
+          }
+        }
+        if(!badge&&/\(유동\)/.test(name)){
+          name=name.replace(/\(유동\)/,'').trim()||'ㅇㅇ';
+          const h=hash(s);
+          ipHtml=`<span class="cnui-cd-ip">(${110+(h%113)}.${10+((h>>>8)%235)})</span>`;
+        }else if(!badge&&name==='ㅇㅇ'){
+          badge='<span class="cnui11-soc-dc-badge cnui11-soc-dc-semi">◆</span>';
+        }
+      }
+      return `${badge}${esc(name)}${ipHtml}`;
+    }
+    if(k==='arca'){
+      let name=s,badge='';
+      const arcaOpts=[['주딱','is-chief','★ 주딱'],['파딱','is-sub','★ 파딱'],['반고정','is-semi','● 반고정'],['고정','is-semi','● 고정']];
+      for(const [lbl,cls,txt] of arcaOpts){
+        if(name.includes('('+lbl+')')){
+          name=name.replace('('+lbl+')','').trim()||lbl;
+          badge=`<span class="cnui-cd-arca-badge ${cls}">${txt}</span>`;
+          break;
+        }
+      }
+      return `${badge}${esc(name)}`;
+    }
+    if(k==='naver'){
+      let name=s,rank='';
+      const rm=/^(.*?)\s*\((매니저|부매니저|스탭|스태프|운영자|관리자|열심|성실|일반|새싹)\)\s*$/.exec(name);
+      if(rm){
+        name=rm[1].trim()||rm[2];
+        rank=/매니저|운영자|관리자/.test(rm[2])?'매니저':/스탭|스태프/.test(rm[2])?'스탭':'열심';
+      }else if(/매니저|관리자|운영자/.test(name)){
+        rank='매니저';
+      }else if(/스탭|스태프/.test(name)){
+        rank='스탭';
+      }else{
+        rank='열심';
+      }
+      const avHtml=opts.withAvatar
+        ? `<span class="cnui-cd-nv-av" aria-hidden="true">${esc((name.slice(0,1)||'카').toUpperCase())}</span>`
+        : '';
+      return `${avHtml}<span class="cnui-kr-grade">${esc(rank)}</span>${esc(name)}`;
+    }
+    if(k==='ruli'){
+      let name=s,lvHtml='';
+      const lvm=/^(.*?)\s*\(\s*((?:Lv\.?|레벨)\s*\d{1,3}|\d{1,5}\s*일)\s*\)\s*$/i.exec(name);
+      if(lvm){
+        name=lvm[1].trim()||'루리유저';
+        const lvTxt=lvm[2].replace(/^레벨\s*/i,'Lv.').replace(/^lv\.?\s*/i,'Lv.');
+        lvHtml=`<span class="cnui-cd-ruli-lv">${esc(lvTxt)}</span>`;
+      }else if(opts.defaultLevel){
+        lvHtml=`<span class="cnui-cd-ruli-lv">Lv.${12+(hash(name)%78)}</span>`;
+      }
+      return `${lvHtml}${esc(name)}`;
+    }
+    return esc(s);
+  }
+
+  function cnuiExtractPostCategory(rawTitle, explicitCat, k){
+    let title=String(rawTitle||'').trim();
+    let cat=String(explicitCat||'').trim();
+    if(!cat&&!/^\[🖼/.test(title)){
+      const m=/^\[([^\]\r\n]{1,12})\]\s*/.exec(title);
+      if(m){
+        const cand=m[1].trim();
+        const allow=CNUI_DC_KEYS.has(k)
+          ? /^(?:념글|개념글|공지|일반|정보|질문|짤|후기|창작|잡담|유머|스포|번역|리뷰)$/.test(cand)
+          : k==='fm'
+            ? /^(?:포텐|잡담|유머|정보|질문|공지|일반|후기|이슈|짤|게임|축구|축톡)$/.test(cand)
+            : cand.length<=10;
+        if(allow){
+          cat=cand;
+          title=title.slice(m[0].length).trim()||title;
+        }
+      }
+    }
+    if(!cat&&k==='ruli')cat='일반';
+    return {title,cat};
   }
 
   function communityPost(meta,lines){
     if(KR_COMMUNITY_EXT_KEYS.has(meta.k))return renderKrCommunityExtPost(meta,lines);
-    let author='',body=[],comments=[],inComments=false,sawBody=false,sawComments=false;
-    for(let idx=0;idx<lines.length;idx++){
-      const line=lines[idx].trimEnd();
-      if(/^작성자\s*[:：]/.test(line)&&!sawBody){author=line.split(/[:：]/).slice(1).join(':').trim();continue;}
-      if(/^본문\s*[:：]/.test(line)){sawBody=true;inComments=false;body.push(line.split(/[:：]/).slice(1).join(':').trim());continue;}
-      if(/^\[댓글\]$/.test(line.trim())){inComments=true;sawComments=true;continue;}
-      if(inComments){
-        if(!line.trim())continue;
-        const emb=consumeForeignEmbedLines(lines,idx);
-        if(emb){
-          if(comments.length)comments[comments.length-1].text+='\n'+emb.raw;
-          else body.push(emb.raw);
-          idx=emb.endIdx;
-          continue;
-        }
-        if(!cnuiParseCommunityCommentLine(line.trim(),author,comments))return null;
-      }else if(sawBody){
-        const emb=consumeForeignEmbedLines(lines,idx);
-        if(emb){body.push(emb.raw);idx=emb.endIdx;continue;}
-        body.push(line);
-      }else if(line.trim())return null;
-    }
-    if(!author||!sawBody)return null;
+    if((meta.k==='reddit'||meta.k==='fourchan'||meta.k==='achan')&&typeof renderWorldCommunityPost==='function')return renderWorldCommunityPost(meta,lines);
+    const parsed=cnuiParsePostDetailLines(lines);
+    if(!parsed||!parsed.author||!parsed.sawBody)return null;
+    const {author,bodyLines:body,comments}=parsed;
+    const isDc=CNUI_DC_KEYS.has(meta.k);
     const label=meta.k==='dc'?'정식 갤러리':meta.k==='dcminor'?'마이너 갤러리':meta.k==='dcmini'?'미니 갤러리':boardNames[meta.k];
     const root=hash(meta.k+'|'+meta.section+'|'+meta.postTitle+'|'+author);
-    const views=20+root%2500+comments.length*21,likes=1+(root%29)+Math.floor(comments.length/3);
+    const views=20+root%2500+comments.length*21;
+    const parsedLikes=parsed.likes?parseInt(parsed.likes.replace(/[^\d]/g,''),10):NaN;
+    const likes=Number.isFinite(parsedLikes)?parsedLikes:(1+(root%29)+Math.floor(comments.length/3));
+    const dislikes=Math.max(0,(root%11)-2);
+    const postStamp=parsed.stamp||meta.clock||`${String(10+(root%14)).padStart(2,'0')}:${String(root%60).padStart(2,'0')}`;
+    const postNo=1000000+(root%8900000);
+    const subs=1200+(hash(meta.section)%48000);
+    const {title:displayTitle,cat:postCat}=cnuiExtractPostCategory(meta.postTitle,parsed.category,meta.k);
+
     const commentNaiOrd={n:100};
     const commentsHtml=comments.map((item,i)=>{
-      const owner=item.author===author;
-      const commentBodyHtml=cnuiRenderCommunityCommentBody(item.text,meta,commentNaiOrd);
-      return `<div class="cnui11-soc-detail-comment cnui-community-comment${item.reply?' cnui11-soc-detail-reply cnui-community-reply':''}"><div class="cnui11-soc-detail-comment-head cnui-community-comment-title"><b>${esc(item.author)}</b>${owner?'<span class="cnui-community-owner">글쓴이</span>':''}<small>#${i+1}</small>${meta.manage?'<span class="cnui-community-moderation">댓글 관리</span>':''}</div><div class="cnui11-soc-detail-comment-body cnui-community-comment-body">${commentBodyHtml}</div></div>`;
+      let cAuthor=item.author;
+      let cText=item.text;
+      let isBest=false;
+      if(meta.k==='fm'||meta.k==='ruli'){
+        const am=/\s*\((?:베댓|BEST)\)\s*$/i.exec(cAuthor);
+        if(am){isBest=true;cAuthor=cAuthor.slice(0,am.index).trim()||cAuthor;}
+        const tm=/^\s*\[(?:베댓|BEST)\]\s*/i.exec(cText);
+        if(tm){isBest=true;cText=cText.slice(tm[0].length);}
+      }
+      const owner=cAuthor===author||item.author===author;
+      const authorRendered=cnuiRenderDomesticAuthor(cAuthor,meta.k);
+      const bestBadge=isBest?`<span class="cnui-cd-best-badge${meta.k==='ruli'?' is-ruli':''}">BEST</span>`:'';
+      const commentBodyHtml=cnuiRenderCommunityCommentBody(cText,meta,commentNaiOrd);
+      return `<div class="cnui11-soc-detail-comment cnui-community-comment${item.reply?' cnui11-soc-detail-reply cnui-community-reply':''}${isBest?' cnui-cd-cmt-best':''}"><div class="cnui11-soc-detail-comment-head cnui-community-comment-title">${bestBadge}<b>${authorRendered}</b>${owner?'<span class="cnui-community-owner">글쓴이</span>':''}<small>#${i+1}</small>${meta.manage?'<span class="cnui-community-moderation">댓글 관리</span>':''}</div><div class="cnui11-soc-detail-comment-body cnui-community-comment-body">${commentBodyHtml}</div></div>`;
     }).join('');
-    const base=CNUI_DC_KEYS.has(meta.k)?'dc':meta.k==='fourchan'?'four':meta.k;
-    const brand=meta.k==='naver'?'NAVER CAFE':meta.k==='ruli'?'RULIWEB':esc(label);
-    const detailHeadHtml=CNUI_DC_KEYS.has(meta.k)
-      ? `<h3>${esc(meta.section)}</h3><div class="cnui11-soc-board-brand">${brand}</div>`
-      : `<div class="cnui11-soc-board-brand">${brand}</div><h3>${esc(meta.section)}</h3>`;
+
+    const base=isDc?'dc':meta.k==='fourchan'?'four':meta.k;
+    let detailHeadHtml;
+    if(isDc){
+      detailHeadHtml=`<h3>${esc(meta.section)}</h3><div class="cnui11-soc-board-brand">${esc(label)}</div>`;
+    }else if(meta.k==='arca'){
+      const chName=/채널$/.test(meta.section)?meta.section:`${meta.section} 채널`;
+      detailHeadHtml=`<div class="cnui11-soc-board-brand">ARCA LIVE</div><h3>${esc(chName)}</h3><span class="cnui-cd-sub-pill">구독자 ${fmt(subs)}명</span>`;
+    }else if(meta.k==='naver'){
+      detailHeadHtml=`<div class="cnui11-soc-board-brand"><i class="cnui-sp cnui-sp-wc-naver-leaf" aria-hidden="true"></i>NAVER CAFE</div><h3>${esc(meta.section)}</h3><span class="cnui-cd-nv-path">카페 › ${esc(meta.section)} › 게시판</span>`;
+    }else if(meta.k==='ruli'){
+      detailHeadHtml=`<div class="cnui11-soc-board-brand">RULIWEB</div><h3>${esc(meta.section)}</h3><span class="cnui-cd-ruli-no">No.${postNo}</span>`;
+    }else{
+      detailHeadHtml=`<div class="cnui11-soc-board-brand">${esc(label)}</div><h3>${esc(meta.section)}</h3>`;
+    }
+
+    let catHtml='';
+    if(postCat){
+      if(meta.k==='ruli'){
+        catHtml=`<span class="cnui-ruli-tag">${esc(postCat)}</span> `;
+      }else{
+        const isHot=/^(?:념글|개념글|포텐)$/.test(postCat);
+        const isNotice=postCat==='공지';
+        const platCls=meta.k==='arca'?' cnui-cd-cat-arca':meta.k==='fm'?' cnui-cd-cat-fm':'';
+        catHtml=`<span class="cnui-cd-cat${platCls}${isHot?' is-hot':isNotice?' is-notice':''}">${esc(postCat)}</span> `;
+      }
+    }
+
+    const postAuthorHtml=cnuiRenderDomesticAuthor(author,meta.k,{withAvatar:meta.k==='naver',defaultLevel:meta.k==='ruli'});
+    const metaStatsText=meta.k==='fm'
+      ? `${esc(postStamp)} · 조회 수 ${fmt(views)} · 추천 수 ${fmt(likes)} · 댓글 ${comments.length}`
+      : `${esc(postStamp)} · 조회 ${fmt(views)} · 추천 ${fmt(likes)} · 댓글 ${comments.length}`;
+
     const bodySegs=[];
     let bodyBuf=[],bodyNaiOrd=0;
     const flushBodyBuf=()=>{
@@ -281,7 +487,26 @@
     }
     flushBodyBuf();
     const bodyHtml=bodySegs.join('');
-    return `<section class="cnui11-soc-board cnui11-soc-${base} cnui11-soc-detail cnui-community cnui-community-${meta.k} cnui-community-detail"><header class="cnui11-soc-board-head cnui-community-detail-head">${detailHeadHtml}</header><article class="cnui11-soc-detail-post"><h3 class="cnui11-soc-post-title cnui11-soc-detail-title cnui-community-posttitle">${communityText(meta.postTitle,meta.search)}</h3><div class="cnui11-soc-detail-meta cnui-community-postmeta"><b class="cnui11-soc-post-author">${esc(author)}</b><span>조회 ${fmt(views)} · 추천 ${fmt(likes)} · 댓글 ${comments.length}</span></div><div class="cnui11-soc-detail-body cnui-community-body">${bodyHtml}</div><div class="cnui11-soc-detail-reactions cnui-community-reactions">♡ 추천 ${fmt(likes)}　·　💬 댓글 ${comments.length}</div></article><div class="cnui11-soc-detail-comments cnui-community-comment-heading">댓글 ${comments.length}</div>${commentsHtml||'<div class="cnui-community-empty">아직 댓글이 없습니다.</div>'}${communityModerator(meta,true)}</section>`;
+
+    let reactionsInner;
+    let reactionsExtraCls='';
+    if(isDc){
+      reactionsExtraCls=' cnui-cd-vote-wrap cnui-cd-dc-vote';
+      reactionsInner=`<span class="cnui-cd-vote-btn is-up"><b>★ 개념글 추천</b><em>${fmt(likes)}</em></span><span class="cnui-cd-vote-btn is-down"><b>비추천</b><em>${fmt(dislikes)}</em></span>`;
+    }else if(meta.k==='arca'){
+      reactionsExtraCls=' cnui-cd-vote-wrap cnui-cd-arca-vote';
+      reactionsInner=`<span class="cnui-cd-vote-btn is-up"><b>추천</b><em>${fmt(likes)}</em></span><span class="cnui-cd-vote-btn is-down"><b>비추천</b><em>${fmt(dislikes)}</em></span><span class="cnui-cd-util-bar"><span>★ 스크랩</span><span>공유</span></span>`;
+    }else if(meta.k==='fm'||meta.k==='ruli'){
+      reactionsExtraCls=' cnui-cd-vote-wrap';
+      reactionsInner=`<span class="cnui-cd-vote-btn is-up"><b>추천</b><em>${fmt(likes)}</em></span><span class="cnui-cd-vote-btn is-down"><b>비추천</b><em>${fmt(dislikes)}</em></span>`;
+    }else if(meta.k==='naver'){
+      reactionsExtraCls=' cnui-cd-nv-bar';
+      reactionsInner=`<span class="cnui-cd-nv-heart">♥ 좋아요 ${fmt(likes)}</span><span>💬 댓글 ${comments.length}</span><span class="cnui-cd-nv-share">공유</span>`;
+    }else{
+      reactionsInner=`♡ 추천 ${fmt(likes)}　·　💬 댓글 ${comments.length}`;
+    }
+
+    return `<section class="cnui11-soc-board cnui11-soc-${base} cnui11-soc-detail cnui-community cnui-community-${meta.k} cnui-community-detail"><header class="cnui11-soc-board-head cnui-community-detail-head">${detailHeadHtml}</header><article class="cnui11-soc-detail-post"><h3 class="cnui11-soc-post-title cnui11-soc-detail-title cnui-community-posttitle">${catHtml}${communityText(displayTitle,meta.search)}</h3><div class="cnui11-soc-detail-meta cnui-community-postmeta"><b class="cnui11-soc-post-author">${postAuthorHtml}</b><span>${metaStatsText}</span></div><div class="cnui11-soc-detail-body cnui-community-body">${bodyHtml}</div><div class="cnui11-soc-detail-reactions cnui-community-reactions${reactionsExtraCls}">${reactionsInner}</div></article><div class="cnui11-soc-detail-comments cnui-community-comment-heading">댓글 ${comments.length}</div>${commentsHtml||'<div class="cnui-community-empty">아직 댓글이 없습니다.</div>'}${communityModerator(meta,true)}</section>`;
   }
   function communityPart(part){
     const lines=part.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g)||[];

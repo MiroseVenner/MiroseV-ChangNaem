@@ -75,6 +75,16 @@
 :is(.cnui-fb-cmt.is-artist,.x-risu-cnui-fb-cmt.x-risu-is-artist){background:rgba(10,226,192,.08)!important;}
 :is(.cnui-fb-cmt-head,.x-risu-cnui-fb-cmt-head){display:flex;align-items:center;gap:5px;margin-bottom:3px;font-size:12px!important;}
 :is(.cnui-fb-cmt-body,.x-risu-cnui-fb-cmt-body){font-size:13px!important;line-height:1.55!important;color:var(--fb-text)!important;}
+/* Wave 1 Post Detail Views (Weverse, Threads, Bluesky) */
+:is(.cnui-fb-post-detail,.x-risu-cnui-fb-post-detail){padding:15px 16px 13px;}
+:is(.cnui-fb-post-title,.x-risu-cnui-fb-post-title){margin:2px 0 9px!important;font-size:15.5px!important;font-weight:800!important;color:var(--fb-text)!important;line-height:1.4!important;}
+:is(.cnui-fb-fan,.x-risu-cnui-fb-fan){display:inline-block;padding:1px 6px;border-radius:999px;background:var(--fb-soft)!important;border:1px solid var(--fb-border);color:var(--fb-muted)!important;font-size:10px!important;font-weight:800!important;letter-spacing:.03em;}
+:is(.cnui-fb-body.cnui-fb-detail-body,.x-risu-cnui-fb-body.x-risu-cnui-fb-detail-body){font-size:14px!important;line-height:1.65!important;margin:8px 0 11px;}
+:is(.cnui-fb-detail-time,.x-risu-cnui-fb-detail-time){padding:8px 0;border-top:1px solid var(--fb-border);font-size:12px!important;color:var(--fb-muted)!important;}
+:is(.cnui-fb-detail-metrics,.x-risu-cnui-fb-detail-metrics){display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:8px 0;border-top:1px solid var(--fb-border);border-bottom:1px solid var(--fb-border);margin-bottom:9px;font-size:12px!important;color:var(--fb-muted)!important;}
+:is(.cnui-fb-detail-metrics,.x-risu-cnui-fb-detail-metrics) b{color:var(--fb-text)!important;font-weight:800!important;}
+:is(.cnui-fb-actions.cnui-fb-detail-acts,.x-risu-cnui-fb-actions.x-risu-cnui-fb-detail-acts){padding-top:4px;}
+:is(.cnui-fb-detail-div,.x-risu-cnui-fb-detail-div){padding:7px 14px;background:var(--fb-soft)!important;border-top:1px solid var(--fb-border);border-bottom:1px solid var(--fb-border);font-size:12px!important;font-weight:800!important;color:var(--fb-muted)!important;}
 /* Mobile / PC Dual View */
 :is(.cnui-fb.cnui-fb-mobile-default,.x-risu-cnui-fb.x-risu-cnui-fb-mobile-default),
 :is(.cnui-fb.cnui-view-mobile,.x-risu-cnui-fb.x-risu-cnui-view-mobile){max-width:440px;margin-left:auto;margin-right:auto;}

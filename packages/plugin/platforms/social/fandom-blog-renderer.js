@@ -21,7 +21,8 @@
 
   const FB_QUICK_RE = /[\[［](?:위버스|Weverse|스레드|Threads|블루스카이|블스|Bluesky|bsky|네이버\s*블로그|Naver\s*Blog|블로그|티스토리|Tistory|브런치|브런치스토리|Brunch|note|note\.com|노트닷컴|포스타입|Postype|픽시브|Pixiv|BOOTH|부스|AO3|아카이브)(?:\||｜|]|］)/i;
   const FB_OTHER_HEADER_RE = /^[\[［](?:치지직|CHZZK|SOOP|숲|Twitch|트위치|YouTube|유튜브|Kick|킥|TikTok|틱톡|디시인사이드|아카라이브|에펨코리아|펨코|네이버카페|루리웹|Reddit|4chan|A챤네루|X[|｜]|Twitter[|｜]|인스타그램|Instagram|Patreon|알플레이|Pornhub|OnlyFans|ChatGPT|Gemini|Claude|Grok|비너스|블라인드|Blind|에브리타임|에타|더쿠|네이트판|판|인벤|보배드림|클리앙|뽐뿌|당근|쿠팡|네이버\s*쇼핑|무신사|카카오톡|라인|텔레그램|버블|디어유|네이버\s*메일|Gmail|지메일|사내메일|다크웹|기밀문서)/i;
-  const FB_CLOSE_RE = /^\[\/(?:게시글|블로그|포스타입|픽시브|위버스|스레드|블루스카이|글)\]$/;
+  const FB_CLOSE_RE = /^\[\/(?:게시글|포스트|블로그|포스타입|픽시브|위버스|스레드|블루스카이|글)\]$/i;
+  const FB_CMT_HDR_RE = /^\[(?:댓글|답글)(?:\s*\d+\s*개?)?\]$/i;
 
   function parseFandomBlogHeader(line) {
     const clean = cnuiUnwrapLine(line);
@@ -36,7 +37,10 @@
       if (re.test(head)) { subtype = sub; cfgKey = ck; break; }
     }
     if (!subtype) return null;
-    return { subtype, cfgKey, head, fields: fields.slice(1), raw };
+    const restFields = fields.slice(1);
+    const isPostDetail = (subtype === 'weverse' || subtype === 'threads' || subtype === 'bluesky')
+      && restFields.some(f => /^(?:게시글|포스트|Post)(?:\s*[:=：].*)?$/i.test(f));
+    return { subtype, cfgKey, head, fields: restFields, raw, isPostDetail };
   }
 
   function fbParseFields(fields) {
@@ -263,6 +267,226 @@
       `<div class="cnui-fb-feed">${cardsHtml}</div></section>`;
   }
 
+  function fbPushDetailComment(comments, rawAuthor, isReply, rawText, postAuthor) {
+    const seeds = [postAuthor];
+    for (let k = Math.max(0, comments.length - 6); k < comments.length; k++) seeds.push(comments[k].author);
+    const pieces = typeof cnuiSplitInlineCommunityReplies === 'function'
+      ? cnuiSplitInlineCommunityReplies(rawAuthor, isReply, rawText, seeds)
+      : [{ reply: isReply, author: rawAuthor, text: rawText }];
+    for (const pc of pieces) {
+      const a = String(pc.author || '').trim();
+      const body = String(pc.text || '').trim();
+      if (!a) continue;
+      comments.push({ reply: !!pc.reply, author: a, body });
+    }
+  }
+
+  function fbParsePostDetailLines(lines) {
+    const info = { author: '', stamp: '', likes: '', views: '', reposts: '', quotes: '', bookmarks: '' };
+    const bodyLines = [];
+    const comments = [];
+    const extraTags = [];
+    let inComments = false;
+    let seenBody = false;
+
+    for (let idx = 0; idx < lines.length; idx++) {
+      const raw = String(lines[idx] ?? '').trimEnd();
+      const t = raw.trim();
+      if (FB_CMT_HDR_RE.test(t)) { inComments = true; continue; }
+      if (inComments) {
+        if (!t) continue;
+        const emb = consumeForeignEmbedLines(lines, idx);
+        if (emb) {
+          if (comments.length) comments[comments.length - 1].body += '\n' + emb.raw;
+          else bodyLines.push(emb.raw);
+          idx = emb.endIdx;
+          continue;
+        }
+        if (parseCnuiIllustTag(t, { allowLegacy: true })) {
+          if (comments.length) { comments[comments.length - 1].body += '\n' + t; continue; }
+        }
+        let cm = /^(--?)\s+([^:：\r\n]+?)\s*[:：]\s*(.*)$/.exec(t);
+        if (cm) {
+          fbPushDetailComment(comments, cm[2].trim(), cm[1] === '--', cm[3].trim(), info.author);
+          continue;
+        }
+        cm = /^(?:ㄴ|↳|→|Re\s*[:：]|답글\s*[:：]|대댓글\s*[:：])\s*([^:：\r\n]{1,36})\s*[:：]\s*(.*)$/i.exec(t);
+        if (cm) {
+          fbPushDetailComment(comments, cm[1].trim(), true, cm[2].trim(), info.author);
+          continue;
+        }
+        cm = /^[•●◦*]\s+([^:：\r\n]{1,36})\s*[:：]\s*(.*)$/.exec(t);
+        if (cm) {
+          fbPushDetailComment(comments, cm[1].trim(), false, cm[2].trim(), info.author);
+          continue;
+        }
+        if (comments.length) comments[comments.length - 1].body += '\n' + t;
+        continue;
+      }
+
+      if (!seenBody && t) {
+        let mm;
+        if ((mm = /^(?:작성자|계정|아티스트)\s*[:：]\s*(.+)$/i.exec(t))) { info.author = mm[1].trim(); continue; }
+        if ((mm = /^(?:시각|날짜)\s*[:：]\s*(.+)$/i.exec(t))) { info.stamp = mm[1].trim(); continue; }
+        if ((mm = /^(?:좋아요|응원|하트)\s*[:：]\s*(.+)$/i.exec(t))) { info.likes = mm[1].trim(); continue; }
+        if ((mm = /^(?:조회수?)\s*[:：]\s*(.+)$/i.exec(t))) { info.views = mm[1].trim(); continue; }
+        if ((mm = /^(?:리포스트|리트윗)\s*[:：]\s*(.+)$/i.exec(t))) { info.reposts = mm[1].trim(); continue; }
+        if ((mm = /^(?:인용)\s*[:：]\s*(\d[\d,.만천kK]*)$/i.exec(t))) { info.quotes = mm[1].trim(); continue; }
+        if ((mm = /^(?:북마크)\s*[:：]\s*(.+)$/i.exec(t))) { info.bookmarks = mm[1].trim(); continue; }
+        if ((mm = /^본문\s*[:：]\s*(.*)$/i.exec(t))) {
+          seenBody = true;
+          if (mm[1].trim()) bodyLines.push(mm[1].trim());
+          continue;
+        }
+      }
+
+      const emb = consumeForeignEmbedLines(lines, idx);
+      if (emb) {
+        seenBody = true;
+        bodyLines.push(emb.raw);
+        idx = emb.endIdx;
+        continue;
+      }
+
+      if (seenBody && bodyLines.some(x => x.trim())) {
+        if (/^(--?)\s+([^:：\r\n]{1,36}?)\s*[:：]\s*(.+)$/.test(t) && !parseCnuiIllustTag(t, { allowLegacy: true })) {
+          inComments = true;
+          idx--;
+          continue;
+        }
+      }
+
+      if (/^(?:#[^\s#]+\s*)+$/.test(t)) {
+        for (const tg of t.split(/\s+/)) if (tg.startsWith('#')) extraTags.push(tg.slice(1));
+        continue;
+      }
+
+      if (t) seenBody = true;
+      bodyLines.push(raw);
+    }
+
+    return { info, bodyLines, comments, extraTags };
+  }
+
+  function renderWeversePost(meta, lines) {
+    const { opts, flags, tags, rest, theme } = fbParseFields(meta.fields);
+    const artistGroup = rest[0] || opts['그룹'] || opts['아티스트'] || opts['커뮤니티'] || 'Weverse';
+    const postTitle = opts['게시글'] || opts['포스트'] || opts['post'] || opts['제목'] || rest[1] || '';
+    const isMoment = flags.has('moment');
+    const parsed = fbParsePostDetailLines(lines);
+    if (!parsed.bodyLines.join('').trim() && !parsed.comments.length) return null;
+
+    const authorRaw = parsed.info.author || opts['작성자'] || artistGroup;
+    const ah = fbParseAuthorHandle(authorRaw);
+    const isArtistPost = ah.isArtist || (!parsed.info.author && !opts['작성자']) || (artistGroup !== 'Weverse' && authorRaw.includes(artistGroup));
+    const seed = hash(`wvpost|${artistGroup}|${authorRaw}|${postTitle}`);
+    const cheers = parsed.info.likes || opts['응원'] || opts['좋아요'] || fmt(320 + (seed % 14800));
+    const stamp = parsed.info.stamp || opts['시각'] || opts['날짜'] || `2026. 12. 15. ${String(10 + (seed % 13)).padStart(2, '0')}:${String(seed % 60).padStart(2, '0')}`;
+    const allTags = [...tags, ...parsed.extraTags];
+    const tagsHtml = allTags.length
+      ? `<div class="cnui-fb-tags">${allTags.map(t => `<span class="cnui-fb-tag">#${fbEsc(t)}</span>`).join('')}</div>`
+      : '';
+
+    const ordRef = { n: 0 };
+    const bodyHtml = fbRenderRichBody(parsed.bodyLines.join('\n'), 'weverse', ordRef);
+    const roleBadge = isArtistPost
+      ? '<span class="cnui-fb-artist">ARTIST</span>'
+      : '<span class="cnui-fb-fan">FAN</span>';
+    const titleHtml = postTitle && postTitle !== artistGroup
+      ? `<h4 class="cnui-fb-post-title">${fbInline(postTitle)}</h4>`
+      : '';
+
+    const commentsHtml = parsed.comments.length
+      ? `<details class="cnui-fb-cmt-box" open><summary class="cnui-fb-cmt-sum">댓글 ${parsed.comments.length}개</summary><div class="cnui-fb-cmt-list">${parsed.comments.map(c => {
+          const rh = fbParseAuthorHandle(c.author);
+          const rArtist = rh.isArtist || (artistGroup !== 'Weverse' && c.author.includes(artistGroup));
+          const cCls = `cnui-fb-cmt${c.reply ? ' is-reply' : ''}${rArtist ? ' is-artist' : ''}`;
+          return `<div class="${cCls}"><div class="cnui-fb-cmt-head"><b>${fbEsc(rh.name)}</b>${rArtist ? '<span class="cnui-fb-artist">ARTIST</span>' : ''}</div><div class="cnui-fb-cmt-body">${fbRenderRichBody(c.body, 'weverse', ordRef)}</div></div>`;
+        }).join('')}</div></details>`
+      : '';
+
+    const themeCls = theme === 'dark' ? ' cnui-fb-dark' : '';
+    return `<section class="cnui-fb cnui-fb-weverse cnui-fb-post-view cnui-fb-mobile-default${themeCls}" aria-label="위버스 게시글 ${fbEsc(postTitle || artistGroup)}">` +
+      `<header class="cnui-fb-head"><span class="cnui-fb-brand"><i class="cnui-sp cnui-sp-fb-weverse" aria-hidden="true"></i><strong>${fbEsc(artistGroup)}</strong></span>${isMoment ? '<span class="cnui-fb-moment">Moment</span>' : '<span class="cnui-fb-sub">Weverse</span>'}</header>` +
+      `<article class="cnui-fb-post-detail${isMoment ? ' is-moment' : ''}">` +
+      `<div class="cnui-fb-author-row"><span class="cnui-fb-av">${fbEsc(ah.name.slice(0, 1).toUpperCase())}</span><div class="cnui-fb-author-info"><div class="cnui-fb-author-top"><b>${fbEsc(ah.name)}</b>${roleBadge}${isMoment ? '<span class="cnui-fb-moment">Moment</span>' : ''}</div><span class="cnui-fb-time">${fbEsc(stamp)}</span></div></div>` +
+      `${titleHtml}` +
+      `<div class="cnui-fb-body cnui-fb-detail-body">${bodyHtml}</div>` +
+      `${tagsHtml}` +
+      `<div class="cnui-fb-actions cnui-fb-detail-acts"><span>♡ 응원 ${fbEsc(cheers)}</span><span><i class="cnui-sp cnui-sp-soc-comment" aria-hidden="true"></i>댓글 ${parsed.comments.length}</span><span><i class="cnui-sp cnui-sp-soc-share" aria-hidden="true"></i>공유</span></div>` +
+      `</article>${commentsHtml}</section>`;
+  }
+
+  function renderMicroThreadPost(meta, lines, isBluesky) {
+    const { opts, tags, rest, theme } = fbParseFields(meta.fields);
+    const postTitle = opts['게시글'] || opts['포스트'] || opts['post'] || opts['제목'] || '';
+    const parsed = fbParsePostDetailLines(lines);
+    if (!parsed.bodyLines.join('').trim() && !parsed.comments.length) return null;
+
+    const domain = isBluesky ? 'bsky.social' : '';
+    const pid = isBluesky ? 'bluesky' : 'threads';
+    const brandName = isBluesky ? 'Bluesky' : 'Threads';
+    const cls = isBluesky ? 'cnui-fb-bluesky' : 'cnui-fb-threads';
+    const sp = isBluesky ? 'cnui-sp-fb-bluesky' : 'cnui-sp-fb-threads';
+
+    const authorRaw = parsed.info.author || opts['작성자'] || (rest[0] && rest[0].startsWith('@') ? rest[0] : (rest[0] || '익명'));
+    const ah = fbParseAuthorHandle(authorRaw, domain);
+    const ver = ah.verified ? '<i class="cnui-sp cnui-sp-soc-verified-blue" aria-hidden="true"></i>' : '';
+    const seed = hash(`${pid}post|${authorRaw}|${postTitle}|${parsed.bodyLines[0] || ''}`);
+    const likes = parsed.info.likes || opts['좋아요'] || fmt(64 + (seed % 3200));
+    const reposts = parsed.info.reposts || opts['리포스트'] || fmt(12 + (seed % 540));
+    const quotes = parsed.info.quotes || fmt(3 + (seed % 110));
+    const stamp = parsed.info.stamp || opts['시각'] || opts['날짜'] || `2026. 12. 15. 오후 ${1 + (seed % 11)}:${String(seed % 60).padStart(2, '0')}`;
+    const allTags = [...tags, ...parsed.extraTags];
+    const tagsHtml = allTags.length
+      ? `<div class="cnui-fb-tags">${allTags.map(t => `<span class="cnui-fb-tag">#${fbEsc(t)}</span>`).join('')}</div>`
+      : '';
+
+    const ordRef = { n: 0 };
+    const bodyHtml = fbRenderRichBody(parsed.bodyLines.join('\n'), pid, ordRef);
+    const titleHtml = postTitle && postTitle !== ah.name && postTitle !== ah.handle
+      ? `<h4 class="cnui-fb-post-title">${fbInline(postTitle)}</h4>`
+      : '';
+
+    // Group comments into vertical thread chains (- root with -- replies)
+    const threads = [];
+    for (const c of parsed.comments) {
+      if (c.reply && threads.length) threads[threads.length - 1].replies.push(c);
+      else threads.push({ root: { ...c, reply: false }, replies: [] });
+    }
+    const repliesHtml = threads.length
+      ? `<div class="cnui-fb-detail-div">답글 ${parsed.comments.length}개</div><div class="cnui-fb-feed">${threads.map(th => {
+          const all = [th.root, ...th.replies];
+          return `<div class="cnui-fb-thread">${all.map((item, idx) => {
+            const hasNext = idx < all.length - 1;
+            const rh = fbParseAuthorHandle(item.author, domain);
+            const rVer = rh.verified ? '<i class="cnui-sp cnui-sp-soc-verified-blue" aria-hidden="true"></i>' : '';
+            const rSeed = hash(`${pid}rep|${item.author}|${item.body}|${idx}`);
+            const rLikes = 3 + (rSeed % 280);
+            const rAge = `${1 + (rSeed % 55)}분`;
+            return `<article class="cnui-fb-trow${idx > 0 ? ' is-reply' : ''}">` +
+              `<div class="cnui-fb-tcol-av"><span class="cnui-fb-av">${fbEsc(rh.name.slice(0, 1).toUpperCase())}</span>${hasNext ? '<span class="cnui-fb-thread-line" aria-hidden="true"></span>' : ''}</div>` +
+              `<div class="cnui-fb-tcol-main"><div class="cnui-fb-author-top"><b>${fbEsc(rh.name)}</b>${rVer}<span class="cnui-fb-handle">${fbEsc(rh.handle)}</span><span class="cnui-fb-time">· ${rAge}</span></div>` +
+              `<div class="cnui-fb-body">${fbRenderRichBody(item.body, pid, ordRef)}</div>` +
+              `<div class="cnui-fb-actions"><span>♡ ${fmt(rLikes)}</span><span><i class="cnui-sp cnui-sp-soc-comment" aria-hidden="true"></i></span><span><i class="cnui-sp cnui-sp-soc-retweet" aria-hidden="true"></i></span></div></div></article>`;
+          }).join('')}</div>`;
+        }).join('')}</div>`
+      : '';
+
+    const themeCls = theme === 'dark' ? ' cnui-fb-dark' : '';
+    return `<section class="cnui-fb ${cls} cnui-fb-post-view${themeCls}" aria-label="${brandName} 게시글">` +
+      `<header class="cnui-fb-head"><span class="cnui-fb-brand"><i class="cnui-sp ${sp}" aria-hidden="true"></i><strong>${brandName}</strong></span><span class="cnui-fb-sub">${fbEsc(postTitle || (isBluesky ? 'Post' : 'Thread'))}</span><span class="cnui-fb-pill">팔로우</span></header>` +
+      `<article class="cnui-fb-post-detail">` +
+      `<div class="cnui-fb-author-row"><span class="cnui-fb-av">${fbEsc(ah.name.slice(0, 1).toUpperCase())}</span><div class="cnui-fb-author-info"><div class="cnui-fb-author-top"><b>${fbEsc(ah.name)}</b>${ver}</div><span class="cnui-fb-handle">${fbEsc(ah.handle)}</span></div></div>` +
+      `${titleHtml}` +
+      `<div class="cnui-fb-body cnui-fb-detail-body">${bodyHtml}</div>` +
+      `${tagsHtml}` +
+      `<div class="cnui-fb-detail-time">${fbEsc(stamp)}</div>` +
+      `<div class="cnui-fb-detail-metrics"><span><b>${fbEsc(reposts)}</b> 리포스트</span><span><b>${fbEsc(quotes)}</b> 인용</span><span><b>${fbEsc(likes)}</b> 좋아요</span><span><b>${fmt(parsed.comments.length)}</b> 답글</span></div>` +
+      `<div class="cnui-fb-actions cnui-fb-detail-acts"><span>♡ ${fbEsc(likes)}</span><span><i class="cnui-sp cnui-sp-soc-comment" aria-hidden="true"></i>${fmt(parsed.comments.length)}</span><span><i class="cnui-sp cnui-sp-soc-retweet" aria-hidden="true"></i>${fbEsc(reposts)}</span><span><i class="cnui-sp cnui-sp-soc-share" aria-hidden="true"></i></span></div>` +
+      `</article>${repliesHtml}</section>`;
+  }
+
   function fbParseEditorialLines(lines) {
     const bodyLines = [];
     const comments = [];
@@ -427,7 +651,19 @@
         continue;
       }
 
-      const isFeed = meta.subtype === 'weverse' || meta.subtype === 'threads' || meta.subtype === 'bluesky';
+      const isMicro = meta.subtype === 'weverse' || meta.subtype === 'threads' || meta.subtype === 'bluesky';
+      const isPostDetail = isMicro && !!meta.isPostDetail;
+      const isFeed = isMicro && !isPostDetail;
+      let hasClose = false;
+      if (!isFeed) {
+        for (let k = i + 1; k < lines.length; k++) {
+          const t = lines[k].trim();
+          if (!t) continue;
+          if (FB_CLOSE_RE.test(t)) { hasClose = true; break; }
+          const uw = cnuiUnwrapLine(t);
+          if (!FB_CMT_HDR_RE.test(t) && !parseCnuiIllustTag(t, { allowLegacy: true }) && (isAnyCnuiBlockBoundary(t) || FB_OTHER_HEADER_RE.test(uw))) break;
+        }
+      }
       let j = i + 1;
       const bodyLines = [];
       let empty = 0;
@@ -438,13 +674,13 @@
         if (FB_CLOSE_RE.test(cur)) { j++; break; }
         if (!cur) {
           empty++;
-          if (empty >= 2) break;
+          if (!hasClose && empty >= 2) break;
           if (!isFeed) bodyLines.push('');
           j++;
           continue;
         }
         const unwrapped = cnuiUnwrapLine(cur);
-        if (isAnyCnuiBlockBoundary(cur) || FB_OTHER_HEADER_RE.test(unwrapped)) break;
+        if (!FB_CMT_HDR_RE.test(cur) && !parseCnuiIllustTag(cur, { allowLegacy: true }) && (isAnyCnuiBlockBoundary(cur) || FB_OTHER_HEADER_RE.test(unwrapped))) break;
 
         if (isFeed) {
           const isFeedLine = /^--?\s+[^:：\r\n]+?\s*[:：]/.test(cur) || /^\[(?:사진|이미지|영상|인용|일러스트|만화)\s*[:：]/.test(cur) || !!parseCnuiIllustTag(cur, { allowLegacy: true });
@@ -482,9 +718,9 @@
       }
 
       let rendered = null;
-      if (meta.subtype === 'weverse') rendered = renderWeverseBlock(meta, bodyLines);
-      else if (meta.subtype === 'threads') rendered = renderMicroThreadBlock(meta, bodyLines, false);
-      else if (meta.subtype === 'bluesky') rendered = renderMicroThreadBlock(meta, bodyLines, true);
+      if (meta.subtype === 'weverse') rendered = isPostDetail ? renderWeversePost(meta, bodyLines) : renderWeverseBlock(meta, bodyLines);
+      else if (meta.subtype === 'threads') rendered = isPostDetail ? renderMicroThreadPost(meta, bodyLines, false) : renderMicroThreadBlock(meta, bodyLines, false);
+      else if (meta.subtype === 'bluesky') rendered = isPostDetail ? renderMicroThreadPost(meta, bodyLines, true) : renderMicroThreadBlock(meta, bodyLines, true);
       else if (meta.cfgKey === 'blog') rendered = renderBlogBlock(meta, bodyLines);
       else if (meta.cfgKey === 'creator') rendered = renderCreatorBlock(meta, bodyLines);
 

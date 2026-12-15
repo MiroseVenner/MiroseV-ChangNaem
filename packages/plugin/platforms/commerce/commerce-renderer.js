@@ -226,17 +226,68 @@
       let inComments = false;
       let lifeNaiOrd = 0;
 
+      const parseKarrotWho = (a) => {
+        let who = String(a || '').trim(), cMeta = '';
+        const pm = /^(.+?)\(([^()]+)\)$/.exec(who);
+        if (pm) { who = pm[1].trim(); cMeta = pm[2].trim(); }
+        return { who, cMeta };
+      };
+      const pushKarrotComment = (rawAuthor, isReply, rawBody) => {
+        const seeds = [];
+        if (author) seeds.push(author);
+        for (let ci = Math.max(0, comments.length - 6); ci < comments.length; ci++) {
+          seeds.push(comments[ci].rawAuthor || comments[ci].who);
+        }
+        const items = typeof cnuiSplitInlineCommunityReplies === 'function'
+          ? cnuiSplitInlineCommunityReplies(rawAuthor, isReply, rawBody, seeds)
+          : [{ reply: isReply, author: rawAuthor, text: rawBody }];
+        for (const it of items) {
+          const { who, cMeta } = parseKarrotWho(it.author);
+          comments.push({ isReply: !!it.reply, who, cMeta, rawAuthor: it.author, body: String(it.text || '').trim() });
+        }
+      };
+      const renderKarrotCommentBody = (text) => {
+        const raw = String(text || '');
+        if (cnuiHasIllustCandidate(raw) && typeof CNUI_ILLUST_TAG_RE !== 'undefined') {
+          const re = cnuiIllustScanRe();
+          let cursor = 0, out = '', m;
+          while ((m = re.exec(raw))) {
+            if (!m[0].includes('🖼') && !parseCnuiIllustTag(m[0], { allowLegacy: true })) continue;
+            const before = raw.slice(cursor, m.index);
+            if (before) out += comText(before);
+            out += renderCnuiIllustSlot(m[0], {
+              platformId: 'karrot',
+              layout: 'inline',
+              defaultRatio: 'mild_wide',
+              ordinal: lifeNaiOrd++,
+            });
+            cursor = m.index + m[0].length;
+          }
+          if (cursor > 0) {
+            const tail = raw.slice(cursor);
+            if (tail) out += comText(tail);
+            return out;
+          }
+        }
+        return comText(raw);
+      };
+
       for (const raw of bodyLines) {
         const s = raw.trimEnd();
         const t = s.trim();
         if (!t) { if (!inComments && bodyParts.length) bodyParts.push('<div class="cnui-com-gap"></div>'); continue; }
-        if (!inComments && parseCnuiIllustTag(t, { allowLegacy: true })) {
-          bodyParts.push(renderCnuiIllustSlot(t, {
-            platformId: 'karrot',
-            layout: 'inline',
-            defaultRatio: 'square',
-            ordinal: lifeNaiOrd++,
-          }));
+        if (parseCnuiIllustTag(t, { allowLegacy: true })) {
+          if (inComments && comments.length) {
+            const prev = comments[comments.length - 1];
+            prev.body = prev.body ? prev.body + '\n' + t : t;
+          } else {
+            bodyParts.push(renderCnuiIllustSlot(t, {
+              platformId: 'karrot',
+              layout: 'inline',
+              defaultRatio: 'square',
+              ordinal: lifeNaiOrd++,
+            }));
+          }
           continue;
         }
         if (/^\[댓글\]$/.test(t)) { inComments = true; continue; }
@@ -255,18 +306,30 @@
           const bodyM = /^본문\s*[:：]\s*([\s\S]*)$/.exec(t);
           if (bodyM) { if (bodyM[1].trim()) bodyParts.push(`<p class="cnui-com-p">${comText(bodyM[1].trim())}</p>`); continue; }
         }
-        const repM = /^(--?)\s+([^:：\r\n]+?)\s*[:：]\s*([\s\S]+)$/.exec(t);
-        if (repM) {
+        const repM = /^(--?)\s+([^:：\r\n]+?)\s*[:：]\s*([\s\S]*)$/.exec(t);
+        if (repM && (inComments || repM[3].trim())) {
           inComments = true;
-          const isReply = repM[1] === '--';
-          let who = repM[2].trim(), cMeta = '';
-          const pm = /^(.+?)\(([^()]+)\)$/.exec(who);
-          if (pm) { who = pm[1].trim(); cMeta = pm[2].trim(); }
-          comments.push({ isReply, who, cMeta, body: repM[3].trim() });
+          pushKarrotComment(repM[2].trim(), repM[1] === '--', repM[3].trim());
           continue;
         }
+        if (inComments || comments.length) {
+          const creM = /^(?:ㄴ|↳|→|Re\s*[:：]|답글\s*[:：]|대댓글\s*[:：])\s*([^:：\r\n]{1,36})\s*[:：]\s*([\s\S]*)$/i.exec(t);
+          if (creM) {
+            inComments = true;
+            pushKarrotComment(creM[1].trim(), true, creM[2].trim());
+            continue;
+          }
+          if (inComments) {
+            const bulM = /^[•●◦*]\s+([^:：\r\n]{1,36})\s*[:：]\s*([\s\S]*)$/.exec(t);
+            if (bulM) {
+              pushKarrotComment(bulM[1].trim(), false, bulM[2].trim());
+              continue;
+            }
+          }
+        }
         if (inComments && comments.length) {
-          comments[comments.length - 1].body += '\n' + t;
+          const prev = comments[comments.length - 1];
+          prev.body = prev.body ? prev.body + '\n' + t : t;
         } else {
           bodyParts.push(`<p class="cnui-com-p">${comText(t)}</p>`);
         }
@@ -275,7 +338,7 @@
       const certLabel = cert ? (/인증/.test(cert) ? cert : `인증 ${cert}`) : '인증 8회';
       const commentsHtml = comments.length
         ? `<div class="cnui-com-kcmt-list"><div class="cnui-com-kcmt-head">댓글 ${comments.length}</div>` +
-          comments.map(c => `<div class="cnui-com-kcmt${c.isReply ? ' is-reply' : ''}"><div class="cnui-com-kcmt-top"><strong>${comEsc(c.who)}</strong>${c.cMeta ? `<small>${comEsc(c.cMeta)}</small>` : ''}</div><div class="cnui-com-kcmt-body">${comText(c.body)}</div></div>`).join('') +
+          comments.map(c => `<div class="cnui-com-kcmt${c.isReply ? ' is-reply' : ''}"><div class="cnui-com-kcmt-top"><strong>${comEsc(c.who)}</strong>${c.cMeta ? `<small>${comEsc(c.cMeta)}</small>` : ''}</div><div class="cnui-com-kcmt-body">${renderKarrotCommentBody(c.body)}</div></div>`).join('') +
           `</div>`
         : '';
 

@@ -80,6 +80,32 @@
     return formatWithForeignEmbeds(raw, seg => krcFormatPlain(seg, query, k).replace(/\r?\n/g, '<br>'));
   }
 
+  function krcRenderCommentBody(text, query, k, ordRef) {
+    const raw = String(text || '');
+    if (cnuiHasIllustCandidate(raw) && typeof CNUI_ILLUST_TAG_RE !== 'undefined') {
+      const re = cnuiIllustScanRe();
+      let cursor = 0, out = '', m;
+      while ((m = re.exec(raw))) {
+        if (!m[0].includes('🖼') && !parseCnuiIllustTag(m[0], { allowLegacy: true })) continue;
+        const before = raw.slice(cursor, m.index);
+        if (before) out += krcMultilineText(before, query, k);
+        out += renderCnuiIllustSlot(m[0], {
+          platformId: k,
+          layout: 'inline',
+          defaultRatio: 'mild_wide',
+          ordinal: ordRef.n++,
+        });
+        cursor = m.index + m[0].length;
+      }
+      if (cursor > 0) {
+        const tail = raw.slice(cursor);
+        if (tail) out += krcMultilineText(tail, query, k);
+        return out;
+      }
+    }
+    return krcMultilineText(raw, query, k);
+  }
+
   function krcParseBlindAuthor(raw) {
     const s = String(raw || '').trim();
     const dot = /^([^·•()]{1,24}?)\s*[·•]\s*(.+)$/.exec(s);
@@ -409,9 +435,15 @@
         if (typeof cnuiParseCommunityCommentLine === 'function') {
           if (!cnuiParseCommunityCommentLine(line.trim(), author, comments)) return null;
         } else {
-          const m = /^(--?)\s+([^:：]+)\s*[:：]\s*(.*)$/.exec(line.trim());
-          if (!m) return null;
-          comments.push({ reply: m[1] === '--', author: m[2].trim(), text: m[3] });
+          const trimmed = line.trim();
+          if (parseCnuiIllustTag(trimmed, { allowLegacy: true })) {
+            if (!comments.length) return null;
+            comments[comments.length - 1].text += '\n' + trimmed;
+          } else {
+            const m = /^(--?)\s+([^:：]+)\s*[:：]\s*(.*)$/.exec(trimmed);
+            if (!m) return null;
+            comments.push({ reply: m[1] === '--', author: m[2].trim(), text: m[3] });
+          }
         }
       } else if (sawBody) {
         const emb = consumeForeignEmbedLines(lines, idx);
@@ -486,6 +518,7 @@
       }
     }
     let anonSeq = 0;
+    const cmtNaiOrd = { n: 100 };
 
     const commentsHtml = comments.map((item, i) => {
       const cSeed = hash(`${k}|${item.author}|${item.text}|${i}`);
@@ -529,7 +562,7 @@
         : '';
       const authorRendered = krcRenderAuthor(cAuthorRaw, k, { isOp, displayName: cAuthorRaw });
       const opChip = (isOp && k !== 'everytime' && k !== 'theqoo') ? '<span class="cnui-krc-op">글쓴이</span>' : '';
-      const cmtBodyHtml = krcMultilineText(cTextRaw, meta.search, k);
+      const cmtBodyHtml = krcRenderCommentBody(cTextRaw, meta.search, k, cmtNaiOrd);
 
       return `<div class="cnui-krc-cmt${item.reply ? ' is-reply' : ''}${isBest ? ' cnui-krc-cmt-best' : ''}">` +
         `<div class="cnui-krc-cmt-head">${bestBadge}${numPrefix}${authorRendered}${opChip}${extraMeta}${meta.manage ? '<span class="cnui-krc-cmt-mod">관리</span>' : ''}</div>` +

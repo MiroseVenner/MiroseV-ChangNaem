@@ -1011,6 +1011,11 @@
             if(CNUI_COMMUNITY_END_RE.test(lines[k].trim())){inPost=true;break;}
           }
         }
+      }else if(typeof isCnuiPostStartHeader==='function'&&isCnuiPostStartHeader(trimmed)){
+        if(current==='community'){flush();current='normal';}
+        for(let k=idx+1;k<lines.length;k++){
+          if(CNUI_COMMUNITY_END_RE.test(lines[k].trim())){inPost=true;break;}
+        }
       }else if(current==='community'&&otherHeader(trimmed)){flush();current='normal';}
       buffer.push(line);
     }
@@ -1041,8 +1046,7 @@
         pending+=line;
         if(CNUI_COMMUNITY_END_RE.test(trimmed))inCommunityPost=false;
       }else{
-        const cMeta=communityHeader(trimmed);
-        if(cMeta&&cMeta.type==='post'){
+        if(typeof isCnuiPostStartHeader==='function'?isCnuiPostStartHeader(trimmed):(communityHeader(trimmed)?.type==='post')){
           let hasClose=false;
           for(let k=idx+1;k<lines.length;k++){
             if(CNUI_COMMUNITY_END_RE.test(lines[k].trim())){hasClose=true;break;}

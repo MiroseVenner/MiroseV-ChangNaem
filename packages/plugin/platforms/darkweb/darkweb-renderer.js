@@ -47,13 +47,143 @@
     return formatWithForeignEmbeds(s, dwLeakSegment);
   }
 
+  function dwIsStandaloneIllust(line) {
+    return typeof parseCnuiIllustTag === 'function' && Boolean(parseCnuiIllustTag(line, { allowLegacy: true }));
+  }
+
+  function dwRenderInlineWithIllust(raw, platformId, ordRef, textFn = dwText) {
+    const src = String(raw ?? '');
+    if (
+      typeof cnuiHasIllustCandidate === 'function' &&
+      typeof cnuiIllustScanRe === 'function' &&
+      typeof renderCnuiIllustSlot === 'function' &&
+      cnuiHasIllustCandidate(src)
+    ) {
+      const re = cnuiIllustScanRe();
+      let cursor = 0;
+      let out = '';
+      let m;
+      while ((m = re.exec(src))) {
+        if (!m[0].includes('🖼') && (typeof parseCnuiIllustTag !== 'function' || !parseCnuiIllustTag(m[0], { allowLegacy: true }))) {
+          continue;
+        }
+        const before = src.slice(cursor, m.index).replace(/(?:\r?\n)+$/, '');
+        if (before) out += textFn(before);
+        out += renderCnuiIllustSlot(m[0], {
+          platformId,
+          layout: 'inline',
+          defaultRatio: 'mild_wide',
+          ordinal: ordRef.n++,
+        });
+        cursor = m.index + m[0].length;
+      }
+      if (cursor > 0) {
+        const tail = src.slice(cursor).replace(/^(?:\r?\n)+/, '');
+        if (tail) out += textFn(tail);
+        return out;
+      }
+    }
+    return textFn(src);
+  }
+
+  function dwRenderBodyBlocks(paras, platformId, ordRef, textFn = dwText) {
+    const out = [];
+    const canIllust = typeof renderCnuiIllustSlot === 'function';
+    for (const p of paras) {
+      if (canIllust && dwIsStandaloneIllust(p)) {
+        out.push(`<div class="cnui-dw-illust">${renderCnuiIllustSlot(p, {
+          platformId,
+          layout: 'inline',
+          defaultRatio: 'mild_wide',
+          ordinal: ordRef.n++,
+        })}</div>`);
+        continue;
+      }
+      if (
+        canIllust &&
+        typeof cnuiHasIllustCandidate === 'function' &&
+        typeof cnuiIllustScanRe === 'function' &&
+        cnuiHasIllustCandidate(p)
+      ) {
+        const re = cnuiIllustScanRe();
+        let cursor = 0;
+        let matched = false;
+        let m;
+        while ((m = re.exec(p))) {
+          if (!m[0].includes('🖼') && (typeof parseCnuiIllustTag !== 'function' || !parseCnuiIllustTag(m[0], { allowLegacy: true }))) {
+            continue;
+          }
+          matched = true;
+          const before = p.slice(cursor, m.index).trim();
+          if (before) out.push(`<p class="cnui-dw-para">${textFn(before)}</p>`);
+          out.push(`<div class="cnui-dw-illust">${renderCnuiIllustSlot(m[0], {
+            platformId,
+            layout: 'inline',
+            defaultRatio: 'mild_wide',
+            ordinal: ordRef.n++,
+          })}</div>`);
+          cursor = m.index + m[0].length;
+        }
+        if (matched) {
+          const tail = p.slice(cursor).trim();
+          if (tail) out.push(`<p class="cnui-dw-para">${textFn(tail)}</p>`);
+          continue;
+        }
+      }
+      out.push(`<p class="cnui-dw-para">${textFn(p)}</p>`);
+    }
+    return out.join('');
+  }
+
+  function dwParseForumCommentLine(trimmed, postAuthor, replies) {
+    if (typeof cnuiParseCommunityCommentLine === 'function') {
+      return cnuiParseCommunityCommentLine(trimmed, postAuthor, replies);
+    }
+    if (dwIsStandaloneIllust(trimmed)) {
+      if (replies.length) {
+        replies[replies.length - 1].text += '\n' + trimmed;
+        return true;
+      }
+      return false;
+    }
+    let reply = false;
+    let user = '';
+    let text = '';
+    let m = /^(--?)\s+([^:：]+?)\s*[:：]\s*(.*)$/.exec(trimmed);
+    if (m) {
+      reply = m[1] === '--';
+      user = m[2].trim();
+      text = m[3];
+    } else if ((m = /^(?:ㄴ|↳|→|Re\s*[:：]|답글\s*[:：]|대댓글\s*[:：])\s*([^:：\r\n]{1,36})\s*[:：]\s*(.*)$/i.exec(trimmed))) {
+      reply = true;
+      user = m[1].trim();
+      text = m[2];
+    } else if ((m = /^[•●◦*]\s+([^:：\r\n]{1,36})\s*[:：]\s*(.*)$/.exec(trimmed))) {
+      reply = false;
+      user = m[1].trim();
+      text = m[2];
+    } else {
+      return false;
+    }
+    if (!user) return false;
+    if (typeof cnuiSplitInlineCommunityReplies === 'function') {
+      const seeds = [postAuthor];
+      for (let k = Math.max(0, replies.length - 6); k < replies.length; k++) seeds.push(replies[k].author);
+      const split = cnuiSplitInlineCommunityReplies(user, reply, text, seeds);
+      for (const item of split) replies.push(item);
+    } else {
+      replies.push({ reply, author: user, text });
+    }
+    return true;
+  }
+
   const DW_HEADER_MAP = [
     ['dwforum', /^(?:다크웹\s*포럼|오니온\s*포럼|다크웹\s*게시판|Dark\s*web\s*Forum)$/i],
     ['dwmarket', /^(?:다크웹\s*마켓|다크웹\s*암시장|암시장|오니온\s*마켓|Dark\s*web\s*Market)$/i],
     ['dwleak', /^(?:기밀\s*문서|다크웹\s*폭로|유출\s*문서|기밀\s*유출|Classified)$/i],
   ];
   const DW_QUICK_RE = /[\[［](?:다크웹\s*포럼|오니온\s*포럼|다크웹\s*게시판|Dark\s*web\s*Forum|다크웹\s*마켓|다크웹\s*암시장|암시장|오니온\s*마켓|Dark\s*web\s*Market|기밀\s*문서|다크웹\s*폭로|유출\s*문서|기밀\s*유출|Classified)(?:\||｜|]|］)/i;
-  const DW_END_RE = /^[\[［]\s*\/(?:게시글|문서|다크웹|포럼|마켓|기밀문서)\s*[\]］]$/i;
+  const DW_END_RE = /^[\[［]\s*\/(?:게시글|스레드|문서|다크웹|포럼|마켓|기밀문서)\s*[\]］]$/i;
   const DW_OTHER_HEADER_RE = /^[\[［](?:치지직|CHZZK|SOOP|숲|Twitch|트위치|YouTube|유튜브|Kick|킥|TikTok|틱톡|디시인사이드|아카라이브|에펨코리아|펨코|네이버\s*카페|루리웹|더쿠|인벤|블라인드|에브리타임|에타|클리앙|뽐뿌|보배드림|네이트\s*판|Reddit|4chan|A챤네루|X[|｜]|Twitter[|｜]|인스타그램|Instagram|Patreon|알플레이|Pornhub|OnlyFans|카카오톡|라인|텔레그램|디스코드|당근|쿠팡|네이버\s*쇼핑|무신사|위버스|버블|스레드|블루스카이|네이버\s*블로그|티스토리|브런치|포스타입|픽시브|네이버\s*메일|Gmail|사내메일|ChatGPT|Gemini|Claude|Grok|비너스|나무위키|네이버\s*뉴스|다음\s*뉴스|네이버\s*검색|구글\s*검색|지식iN|스팀|웹툰|웹소설|넷플릭스|잡플래닛|채용공고|슬랙|노션|GitHub|깃허브|윈도우\s*팝업|맥\s*팝업|시스템\s*팝업|터미널|PowerShell|CMD|Character\.?AI|NovelAI|RisuAI)/i;
 
   function parseDarkwebHeader(line) {
@@ -91,13 +221,66 @@
     return `<div class="cnui-dw-onionbar"><i class="cnui-sp cnui-sp-pc-tor" aria-hidden="true"></i><span class="cnui-dw-onion-url">${dwEsc(url)}</span><span class="cnui-dw-sec-tag">${dwEsc(secLabel || 'TOR · E2E')}</span></div>`;
   }
 
-  // --- 1. Dark Web Anonymous PGP Forum ---
+  // --- 1. Dark Web Anonymous PGP Forum (Dual Mode: Board List + Post Detail) ---
   function renderDwForum(meta, bodyLines) {
     const { opts, rest } = dwKV(meta.fields);
     const board = rest[0] || opts['보드'] || opts['게시판'] || 'GENERAL';
-    const threadTitle = rest[1] || opts['제목'] || opts['스레드'] || '';
+    const explicitTitle = opts['게시글'] || opts['스레드'] || opts['제목'] || opts['post'] || opts['thread'] || '';
+    const hasExplicitPostHeader = Boolean(explicitTitle);
+    const threadTitle = explicitTitle || rest[1] || '';
     const pgpOpt = opts['pgp'] || '검증됨';
     const pgpVerified = !/^(?:미검증|없음|off|none|false|unverified)$/i.test(pgpOpt);
+    const pgpBadge = pgpVerified
+      ? `<span class="cnui-dw-badge cnui-dw-badge-pgp"><i class="cnui-sp cnui-sp-dw-pgp" aria-hidden="true"></i>PGP VERIFIED</span>`
+      : `<span class="cnui-dw-badge cnui-dw-badge-muted">PGP UNSIGNED</span>`;
+
+    // Board List Mode: no |게시글:/|스레드:/|제목:, rest.length <= 1, and all non-empty rows are `- 작성자: 제목 [댓글수]`
+    if (!hasExplicitPostHeader && rest.length <= 1) {
+      const listRows = [];
+      let isListMode = true;
+      for (let i = 0; i < bodyLines.length; i++) {
+        const trimmed = bodyLines[i].trim();
+        if (!trimmed) continue;
+        if (DW_END_RE.test(trimmed)) break;
+        if (
+          /^\[댓글\]$/i.test(trimmed) ||
+          /^\[PGP\s*서명\s*[:：]/i.test(trimmed) ||
+          /^(?:작성자|본문|시각|시간|일시)\s*[:：]/.test(trimmed) ||
+          dwIsStandaloneIllust(trimmed) ||
+          consumeForeignEmbedLines(bodyLines, i)
+        ) {
+          isListMode = false;
+          break;
+        }
+        const rowMatch = /^-\s+([^:：\r\n]+?)\s*[:：]\s*(.+)$/.exec(trimmed);
+        if (!rowMatch) {
+          isListMode = false;
+          break;
+        }
+        const rawUser = rowMatch[1].trim();
+        const rawTitle = rowMatch[2].trim();
+        const cntMatch = /\s*(?:\[(?:댓글\s*)?(\d+)(?:\s*(?:댓글|개|replies?))?\]|\((?:댓글\s*)?(\d+)(?:\s*(?:댓글|개))?\))\s*$/i.exec(rawTitle);
+        const replyCount = cntMatch ? Number(cntMatch[1] || cntMatch[2]) : null;
+        const cleanTitle = cntMatch ? rawTitle.slice(0, cntMatch.index).trim() : rawTitle;
+        listRows.push({ user: rawUser, title: cleanTitle || rawTitle, replyCount });
+      }
+      if (isListMode && listRows.length > 0) {
+        const listSeed = `${board}|list|${listRows.length}`;
+        const rowsHtml = listRows.map((row, idx) => {
+          const cleanUser = row.user.replace(/\s*\(PGP\)\s*/i, '').trim() || 'Anon';
+          const hasPgp = /\(PGP\)/i.test(row.user) || pgpVerified;
+          const rFp = dwKeyFingerprint(`${cleanUser}|${idx}`);
+          const rTime = `${String((23 - (idx % 12) + 24) % 24).padStart(2, '0')}:${String((dwHash(row.title + cleanUser) + idx * 7) % 60).padStart(2, '0')} UTC`;
+          const cntHtml = row.replyCount !== null
+            ? `<span class="cnui-dw-reply-cnt">[${dwEsc(row.replyCount)}]</span>`
+            : '';
+          return `<article class="cnui-dw-item cnui-dw-forum-row"><div class="cnui-dw-item-top"><span class="cnui-dw-item-title">${dwText(row.title)}</span>${cntHtml}</div><div class="cnui-dw-item-meta"><span class="cnui-dw-handle">${dwEsc(cleanUser)}</span><span class="cnui-dw-fp">${dwEsc(rFp)}</span>${hasPgp ? '<i class="cnui-sp cnui-sp-dw-pgp" aria-hidden="true"></i>' : ''}<span class="cnui-dw-time">${dwEsc(rTime)}</span></div></article>`;
+        }).join('');
+        return `<section class="cnui-dw cnui-dw-forum cnui-dw-forum-list" role="region" aria-label="다크웹 포럼 목록">${dwOnionBar(listSeed, 'forum/board', 'TOR · PGP')}<header class="cnui-dw-head"><div class="cnui-dw-head-top"><span class="cnui-dw-board">/b/${dwEsc(board)}</span>${pgpBadge}<span class="cnui-dw-thread-count">${listRows.length} THREADS</span></div></header><div class="cnui-dw-list cnui-dw-forum-rows">${rowsHtml}</div></section>`;
+      }
+    }
+
+    // Full Post Detail Mode (explicit |게시글:/|스레드: AND legacy [다크웹 포럼|보드|제목|PGP=검증됨])
     let author = opts['작성자'] || '';
     let stamp = opts['시각'] || opts['시간'] || '';
 
@@ -105,6 +288,7 @@
     const replies = [];
     const pgpSigs = [];
     let inComments = false;
+    const ordRef = { n: 0 };
 
     for (let i = 0; i < bodyLines.length; i++) {
       const line = bodyLines[i];
@@ -115,7 +299,7 @@
 
       const emb = consumeForeignEmbedLines(bodyLines, i);
       if (emb) {
-        if (inComments && replies.length) replies[replies.length - 1].text += '\n' + emb.raw;
+        if ((inComments || replies.length) && replies.length) replies[replies.length - 1].text += '\n' + emb.raw;
         else postParas.push(emb.raw);
         i = emb.endIdx;
         continue;
@@ -126,24 +310,34 @@
         pgpSigs.push(pgpMatch[1].trim());
         continue;
       }
-      if (!inComments && /^작성자\s*[:：]/.test(trimmed)) {
+      if (!inComments && !replies.length && /^작성자\s*[:：]/.test(trimmed)) {
         author = trimmed.replace(/^작성자\s*[:：]\s*/, '').trim();
         continue;
       }
-      if (!inComments && /^(?:시각|시간|일시)\s*[:：]/.test(trimmed)) {
+      if (!inComments && !replies.length && /^(?:시각|시간|일시)\s*[:：]/.test(trimmed)) {
         stamp = trimmed.replace(/^(?:시각|시간|일시)\s*[:：]\s*/, '').trim();
         continue;
       }
-      if (!inComments && /^본문\s*[:：]/.test(trimmed)) {
-        postParas.push(trimmed.replace(/^본문\s*[:：]\s*/, '').trim());
+      if (!inComments && !replies.length && /^본문\s*[:：]/.test(trimmed)) {
+        const bodyLead = trimmed.replace(/^본문\s*[:：]\s*/, '').trim();
+        if (bodyLead) postParas.push(bodyLead);
         continue;
       }
-      const rep = /^(--?)\s+([^:：]+?)\s*[:：]\s*(.+)$/.exec(trimmed);
-      if (rep) {
-        replies.push({ nested: rep[1] === '--', user: rep[2].trim(), text: rep[3].trim() });
-        continue;
+      if (inComments) {
+        if (dwParseForumCommentLine(trimmed, author, replies)) continue;
+        if (replies.length) {
+          replies[replies.length - 1].text += '\n' + trimmed;
+          continue;
+        }
+      } else {
+        if (dwIsStandaloneIllust(trimmed)) {
+          if (replies.length) replies[replies.length - 1].text += '\n' + trimmed;
+          else postParas.push(trimmed);
+          continue;
+        }
+        if (dwParseForumCommentLine(trimmed, author, replies)) continue;
       }
-      if (inComments && replies.length) {
+      if (replies.length) {
         replies[replies.length - 1].text += '\n' + trimmed;
       } else {
         postParas.push(trimmed);
@@ -151,13 +345,11 @@
     }
 
     const seed = `${board}|${threadTitle}|${author}`;
-    const opFp = dwKeyFingerprint(author || seed);
-    const pgpBadge = pgpVerified
-      ? `<span class="cnui-dw-badge cnui-dw-badge-pgp"><i class="cnui-sp cnui-sp-dw-pgp" aria-hidden="true"></i>PGP VERIFIED</span>`
-      : `<span class="cnui-dw-badge cnui-dw-badge-muted">PGP UNSIGNED</span>`;
+    const opClean = author.replace(/\s*\(PGP\)\s*/i, '').trim();
+    const opFp = dwKeyFingerprint(opClean || seed);
 
     const bodyHtml = postParas.length
-      ? `<div class="cnui-dw-body">${postParas.map(p => `<p class="cnui-dw-para">${dwText(p)}</p>`).join('')}</div>`
+      ? `<div class="cnui-dw-body">${dwRenderBodyBlocks(postParas, 'dwforum', ordRef, dwText)}</div>`
       : '';
 
     const sigHtml = pgpSigs.map((sig, idx) => {
@@ -167,15 +359,17 @@
 
     const replyHtml = replies.length
       ? `<div class="cnui-dw-replies"><div class="cnui-dw-sec-title">ENCRYPTED REPLIES (${replies.length})</div>${replies.map((r, idx) => {
-          const cleanUser = r.user.replace(/\s*\(PGP\)\s*/i, '').trim();
+          const rawUser = r.author || '';
+          const cleanUser = rawUser.replace(/\s*\(PGP\)\s*/i, '').trim() || 'Anon';
           const rFp = dwKeyFingerprint(`${cleanUser}|${idx}`);
-          const hasPgp = /\(PGP\)/i.test(r.user) || pgpVerified;
+          const hasPgp = /\(PGP\)/i.test(rawUser) || pgpVerified;
+          const isOp = Boolean(opClean && cleanUser === opClean);
           const rTime = `${String((23 - (idx % 6) + 24) % 24).padStart(2, '0')}:${String((dwHash(r.text) + idx * 11) % 60).padStart(2, '0')} UTC`;
-          return `<article class="cnui-dw-reply${r.nested ? ' cnui-dw-reply-nested' : ''}"><div class="cnui-dw-reply-meta"><span class="cnui-dw-handle">${dwEsc(cleanUser)}</span><span class="cnui-dw-fp">${dwEsc(rFp)}</span>${hasPgp ? '<i class="cnui-sp cnui-sp-dw-pgp" aria-hidden="true"></i>' : ''}<span class="cnui-dw-time">${dwEsc(rTime)}</span></div><div class="cnui-dw-reply-text">${dwText(r.text)}</div></article>`;
+          return `<article class="cnui-dw-reply${r.reply ? ' cnui-dw-reply-nested' : ''}"><div class="cnui-dw-reply-meta"><span class="cnui-dw-handle">${dwEsc(cleanUser)}</span>${isOp ? '<span class="cnui-dw-op-tag">OP</span>' : ''}<span class="cnui-dw-fp">${dwEsc(rFp)}</span>${hasPgp ? '<i class="cnui-sp cnui-sp-dw-pgp" aria-hidden="true"></i>' : ''}<span class="cnui-dw-time">${dwEsc(rTime)}</span></div><div class="cnui-dw-reply-text">${dwRenderInlineWithIllust(r.text, 'dwforum', ordRef, dwText)}</div></article>`;
         }).join('')}</div>`
       : '';
 
-    return `<section class="cnui-dw cnui-dw-forum" role="region" aria-label="다크웹 포럼">${dwOnionBar(seed, 'forum/thread', 'TOR · PGP')}<header class="cnui-dw-head"><div class="cnui-dw-head-top"><span class="cnui-dw-board">/b/${dwEsc(board)}</span>${pgpBadge}</div>${threadTitle ? `<h3 class="cnui-dw-title">${dwEsc(threadTitle)}</h3>` : ''}<div class="cnui-dw-byline"><span class="cnui-dw-handle">${dwEsc(author || 'Anon_' + opFp.slice(2, 6))}</span><span class="cnui-dw-fp">${dwEsc(opFp)}</span>${stamp ? `<span class="cnui-dw-time">${dwEsc(stamp)}</span>` : ''}</div></header>${bodyHtml}${sigHtml}${replyHtml}</section>`;
+    return `<section class="cnui-dw cnui-dw-forum" role="region" aria-label="다크웹 포럼">${dwOnionBar(seed, 'forum/thread', 'TOR · PGP')}<header class="cnui-dw-head"><div class="cnui-dw-head-top"><span class="cnui-dw-board">/b/${dwEsc(board)}</span>${pgpBadge}</div>${threadTitle ? `<h3 class="cnui-dw-title">${dwEsc(threadTitle)}</h3>` : ''}<div class="cnui-dw-byline"><span class="cnui-dw-handle">${dwEsc(opClean || 'Anon_' + opFp.slice(2, 6))}</span><span class="cnui-dw-fp">${dwEsc(opFp)}</span>${stamp ? `<span class="cnui-dw-time">${dwEsc(stamp)}</span>` : ''}</div></header>${bodyHtml}${sigHtml}${replyHtml}</section>`;
   }
 
   // --- 2. Dark Web Escrow Market (List & Detail) ---
@@ -194,6 +388,7 @@
     const descLines = [];
     const reviews = [];
     let inReviews = false;
+    const ordRef = { n: 0 };
 
     for (let i = 0; i < bodyLines.length; i++) {
       const trimmed = bodyLines[i].trim();
@@ -206,6 +401,11 @@
         if (inReviews && reviews.length) reviews[reviews.length - 1].text += '\n' + emb.raw;
         else descLines.push(emb.raw);
         i = emb.endIdx;
+        continue;
+      }
+
+      if (inReviews && reviews.length && dwIsStandaloneIllust(trimmed)) {
+        reviews[reviews.length - 1].text += '\n' + trimmed;
         continue;
       }
 
@@ -246,7 +446,7 @@
       const vFp = dwKeyFingerprint(itemVendor || seed);
       const priceRow = itemPrice ? `<div class="cnui-dw-price-hero"><span class="cnui-dw-price-val">${dwEsc(itemPrice)}</span>${hasEscrow ? '<span class="cnui-dw-escrow-note"><i class="cnui-sp cnui-sp-dw-escrow" aria-hidden="true"></i>다중서명 에스크로 보호</span>' : ''}</div>` : '';
       const vendorRow = itemVendor ? `<div class="cnui-dw-vendor-bar"><span class="cnui-dw-handle">${dwEsc(itemVendor)}</span><span class="cnui-dw-fp">${dwEsc(vFp)}</span>${itemTrust ? `<span class="cnui-dw-trust">신뢰 ${dwEsc(itemTrust)}</span>` : ''}</div>` : '';
-      const descHtml = descLines.length ? `<div class="cnui-dw-body">${descLines.map(p => `<p class="cnui-dw-para">${dwText(p)}</p>`).join('')}</div>` : '';
+      const descHtml = descLines.length ? `<div class="cnui-dw-body">${dwRenderBodyBlocks(descLines, 'dwmarket', ordRef, dwText)}</div>` : '';
       mainHtml = `${priceRow}${vendorRow}${descHtml}`;
     } else {
       mainHtml = `<div class="cnui-dw-list">${listItems.map((it, idx) => {
@@ -256,7 +456,7 @@
     }
 
     const reviewHtml = reviews.length
-      ? `<div class="cnui-dw-replies"><div class="cnui-dw-sec-title">BUYER REVIEWS (${reviews.length})</div>${reviews.map(r => `<article class="cnui-dw-reply${r.nested ? ' cnui-dw-reply-nested' : ''}"><div class="cnui-dw-reply-meta"><span class="cnui-dw-handle">${dwEsc(r.user)}</span><span class="cnui-dw-badge cnui-dw-badge-pgp">VERIFIED ORDER</span></div><div class="cnui-dw-reply-text">${dwText(r.text)}</div></article>`).join('')}</div>`
+      ? `<div class="cnui-dw-replies"><div class="cnui-dw-sec-title">BUYER REVIEWS (${reviews.length})</div>${reviews.map(r => `<article class="cnui-dw-reply${r.nested ? ' cnui-dw-reply-nested' : ''}"><div class="cnui-dw-reply-meta"><span class="cnui-dw-handle">${dwEsc(r.user)}</span><span class="cnui-dw-badge cnui-dw-badge-pgp">VERIFIED ORDER</span></div><div class="cnui-dw-reply-text">${dwRenderInlineWithIllust(r.text, 'dwmarket', ordRef, dwText)}</div></article>`).join('')}</div>`
       : '';
 
     return `<section class="cnui-dw cnui-dw-market" role="region" aria-label="다크웹 마켓">${dwOnionBar(seed, 'market/listings', 'TOR · ESCROW')}${headHtml}${mainHtml}${reviewHtml}</section>`;
@@ -306,13 +506,14 @@
     const sha256 = dwFakeSha256(`${docId}|${titleRaw}|${docParas.join('|')}`);
 
     const metaGrid = `<div class="cnui-dw-meta"><div class="cnui-dw-meta-row"><span>DOC ID</span><b>${dwEsc(docId)}</b></div><div class="cnui-dw-meta-row"><span>SOURCE</span><b>${dwEsc(source)}</b></div>${dateStr ? `<div class="cnui-dw-meta-row"><span>DATE</span><b>${dwEsc(dateStr)}</b></div>` : ''}<div class="cnui-dw-meta-row cnui-dw-meta-hash"><span>SHA-256</span><code>${dwEsc(sha256)}</code></div></div>`;
+    const ordRef = { n: 0 };
 
     const bodyHtml = docParas.length
-      ? `<div class="cnui-dw-body cnui-dw-leak-body">${docParas.map(p => `<p class="cnui-dw-para">${dwLeakText(p)}</p>`).join('')}</div>`
+      ? `<div class="cnui-dw-body cnui-dw-leak-body">${dwRenderBodyBlocks(docParas, 'dwleak', ordRef, dwLeakText)}</div>`
       : '';
 
     const noteHtml = notes.length
-      ? `<div class="cnui-dw-replies"><div class="cnui-dw-sec-title">WHISTLEBLOWER NOTES (${notes.length})</div>${notes.map(r => `<article class="cnui-dw-reply${r.nested ? ' cnui-dw-reply-nested' : ''}"><div class="cnui-dw-reply-meta"><span class="cnui-dw-handle">${dwEsc(r.user)}</span><span class="cnui-dw-fp">${dwEsc(dwKeyFingerprint(r.user))}</span></div><div class="cnui-dw-reply-text">${dwLeakText(r.text)}</div></article>`).join('')}</div>`
+      ? `<div class="cnui-dw-replies"><div class="cnui-dw-sec-title">WHISTLEBLOWER NOTES (${notes.length})</div>${notes.map(r => `<article class="cnui-dw-reply${r.nested ? ' cnui-dw-reply-nested' : ''}"><div class="cnui-dw-reply-meta"><span class="cnui-dw-handle">${dwEsc(r.user)}</span><span class="cnui-dw-fp">${dwEsc(dwKeyFingerprint(r.user))}</span></div><div class="cnui-dw-reply-text">${dwRenderInlineWithIllust(r.text, 'dwleak', ordRef, dwLeakText)}</div></article>`).join('')}</div>`
       : '';
 
     return `<section class="cnui-dw cnui-dw-leak" role="region" aria-label="기밀 문서">${dwOnionBar(seed, 'archive/leak', 'CLASSIFIED')}<header class="cnui-dw-head"><div class="cnui-dw-head-top"><span class="cnui-dw-stamp">${dwEsc(level.toUpperCase())}</span><span class="cnui-dw-board">LEAK ARCHIVE</span></div><h3 class="cnui-dw-title">${dwEsc(titleRaw)}</h3>${metaGrid}</header>${bodyHtml}${noteHtml}</section>`;
@@ -344,40 +545,58 @@
         i++;
         continue;
       }
-      let j = i + 1;
-      const body = [];
-      let closedByTag = false;
-      let doubleSpaced = false;
-      while (j < lines.length) {
-        const s = lines[j];
-        const st = s.trim();
-        if (DW_END_RE.test(st)) {
-          j++;
-          closedByTag = true;
+      let explicitCloseIdx = -1;
+      for (let scan = i + 1; scan < lines.length; scan++) {
+        const sc = lines[scan].trim();
+        if (!sc) continue;
+        if (DW_END_RE.test(sc)) {
+          explicitCloseIdx = scan;
           break;
         }
-        if (isAnyCnuiBlockBoundary(st) || DW_OTHER_HEADER_RE.test(st) || /^```|^#{1,6}\s+|^-{3,}$/.test(st)) break;
-        if (!st) {
-          let k = j + 1;
-          while (k < lines.length && !lines[k].trim()) k++;
-          const emptyCount = k - j;
-          if (j === i + 1 && emptyCount === 1) doubleSpaced = true;
-          if (k < lines.length) {
-            const nxt = lines[k].trim();
-            if (!isAnyCnuiBlockBoundary(nxt) && !DW_OTHER_HEADER_RE.test(nxt) && !/^```|^#{1,6}\s+|^-{3,}$/.test(nxt)) {
-              const isStructured = DW_END_RE.test(nxt) || /^(?:-{1,2}\s+|\[(?:댓글|리뷰|후기|PGP\s*서명)|작성자\s*[:：]|본문\s*[:：]|문서번호\s*[:：]|출처\s*[:：]|등급\s*[:：]|일자\s*[:：])/.test(nxt);
-              const isLeakRedacted = meta.key === 'dwleak' && (/\[검열\s*[:：|]/.test(nxt) || /\|\|[^|\r\n]+?\|\|/.test(nxt));
-              if (isStructured || (emptyCount === 1 && (doubleSpaced || body.length === 0 || isLeakRedacted))) {
-                body.push('');
-                j++;
-                continue;
+        if (/^```/.test(sc) || isAnyCnuiBlockBoundary(sc) || DW_OTHER_HEADER_RE.test(sc) || parseDarkwebHeader(lines[scan])) {
+          break;
+        }
+      }
+      let j = i + 1;
+      let body = [];
+      let closedByTag = false;
+      if (explicitCloseIdx >= 0) {
+        body = lines.slice(i + 1, explicitCloseIdx);
+        j = explicitCloseIdx + 1;
+        closedByTag = true;
+      } else {
+        let doubleSpaced = false;
+        while (j < lines.length) {
+          const s = lines[j];
+          const st = s.trim();
+          if (DW_END_RE.test(st)) {
+            j++;
+            closedByTag = true;
+            break;
+          }
+          if (isAnyCnuiBlockBoundary(st) || DW_OTHER_HEADER_RE.test(st) || /^```|^#{1,6}\s+|^-{3,}$/.test(st)) break;
+          if (!st) {
+            let k = j + 1;
+            while (k < lines.length && !lines[k].trim()) k++;
+            const emptyCount = k - j;
+            if (j === i + 1 && emptyCount === 1) doubleSpaced = true;
+            if (k < lines.length) {
+              const nxt = lines[k].trim();
+              if (!isAnyCnuiBlockBoundary(nxt) && !DW_OTHER_HEADER_RE.test(nxt) && !/^```|^#{1,6}\s+|^-{3,}$/.test(nxt)) {
+                const isStructured = DW_END_RE.test(nxt) || /^(?:-{1,2}\s+|(?:ㄴ|↳|→|Re\s*[:：]|답글\s*[:：]|대댓글\s*[:：])\s*|[•●◦*]\s+|\[(?:댓글|리뷰|후기|PGP\s*서명|🖼)|작성자\s*[:：]|시각\s*[:：]|시간\s*[:：]|일시\s*[:：]|본문\s*[:：]|문서번호\s*[:：]|출처\s*[:：]|등급\s*[:：]|일자\s*[:：])/.test(nxt);
+                const isLeakRedacted = meta.key === 'dwleak' && (/\[검열\s*[:：|]/.test(nxt) || /\|\|[^|\r\n]+?\|\|/.test(nxt));
+                if (isStructured || (emptyCount === 1 && (doubleSpaced || body.length === 0 || isLeakRedacted))) {
+                  body.push('');
+                  j++;
+                  continue;
+                }
               }
             }
+            break;
           }
-          break;
+          body.push(s);
+          j++;
         }
-        body.push(s);
-        j++;
       }
       if (!body.some(l => l.trim()) && !closedByTag) {
         out.push(rawLine);

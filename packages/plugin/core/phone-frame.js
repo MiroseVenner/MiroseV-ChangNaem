@@ -417,8 +417,10 @@
       }
       const stripped = stripPhoneFrameOption(lines[i]);
       const effectiveLine = stripped ? stripped.strippedLine.trim() : trimmed;
-      const cMeta = communityHeader(effectiveLine);
-      if (cMeta && cMeta.type === 'post') {
+      const isPostStart = typeof isCnuiPostStartHeader === 'function'
+        ? isCnuiPostStartHeader(effectiveLine)
+        : (communityHeader(effectiveLine)?.type === 'post');
+      if (isPostStart) {
         for (let k = i + 1; k < lines.length; k++) {
           if (CNUI_COMMUNITY_END_RE.test(lines[k].trim())) { inPost = true; break; }
         }
