@@ -186,6 +186,86 @@
     }
     return true;
   }
+  const NAI_DEFAULT_OUTFIT_SLOTS = Object.freeze([
+    Object.freeze({ id: 'everyday', label: '평상복 / 일상', hint: 'casual clothes, daily wear' }),
+    Object.freeze({ id: 'underwear', label: '속옷 / 란제리', hint: 'black lace bra, matching panties' }),
+    Object.freeze({ id: 'swimwear', label: '수영복', hint: 'bikini, swimsuit' }),
+    Object.freeze({ id: 'sleepwear', label: '잠옷 / 홈웨어', hint: 'pajamas, oversized t-shirt, shorts' }),
+    Object.freeze({ id: 'formal', label: '정장 / 파티', hint: 'evening dress, formal wear' }),
+    Object.freeze({ id: 'business', label: '출근 / 비즈니스', hint: 'office lady, blazer, pencil skirt' }),
+    Object.freeze({ id: 'athletic', label: '운동복', hint: 'tracksuit, sports bra, yoga pants' }),
+    Object.freeze({ id: 'outerwear', label: '외출 / 아우터', hint: 'coat, scarf, boots' })
+  ]);
+
+  function normalizeNaiCharacter(raw, idx = 0) {
+    const c = raw && typeof raw === 'object' ? raw : {};
+    const rawOutfits = c.outfits && typeof c.outfits === 'object' ? c.outfits : {};
+    const outfits = {};
+    for (const def of NAI_DEFAULT_OUTFIT_SLOTS) {
+      const entry = rawOutfits[def.id];
+      let label = def.label;
+      let tags = '';
+      if (typeof entry === 'string') {
+        tags = entry.trim().slice(0, 600);
+      } else if (entry && typeof entry === 'object') {
+        label = String(entry.label || def.label).trim().slice(0, 60) || def.label;
+        tags = String(entry.tags || '').trim().slice(0, 600);
+      }
+      outfits[def.id] = { id: def.id, label, tags, custom: false };
+    }
+    let customCount = 0;
+    for (const [k, entry] of Object.entries(rawOutfits)) {
+      if (customCount >= 16) break;
+      const slotId = String(k || '').trim().slice(0, 40);
+      if (!slotId || outfits[slotId]) continue;
+      if (typeof entry === 'string') {
+        outfits[slotId] = { id: slotId, label: slotId, tags: entry.trim().slice(0, 600), custom: true };
+        customCount += 1;
+      } else if (entry && typeof entry === 'object') {
+        const label = String(entry.label || slotId).trim().slice(0, 60) || slotId;
+        const tags = String(entry.tags || '').trim().slice(0, 600);
+        outfits[slotId] = { id: slotId, label, tags, custom: true };
+        customCount += 1;
+      }
+    }
+    const rawPrompt = String(c.prompt || '').trim();
+    const rawAppearance = String(c.appearanceTags || '').trim();
+    const appearanceTags = (rawAppearance || rawPrompt).slice(0, 1200);
+    const activeOutfitSlot = (typeof c.activeOutfitSlot === 'string' && outfits[c.activeOutfitSlot])
+      ? c.activeOutfitSlot
+      : 'everyday';
+    return {
+      id: String(c.id || ('ch_' + idx)).slice(0, 60),
+      role: ['main', 'persona', 'extra'].includes(c.role) ? c.role : 'extra',
+      name: String(c.name || '').slice(0, 80),
+      aliases: Array.isArray(c.aliases)
+        ? c.aliases.filter((a) => typeof a === 'string' && a.trim()).map((a) => a.trim().slice(0, 60)).slice(0, 12)
+        : [],
+      mode: ['auto', 'always', 'default_selfie'].includes(c.mode) ? c.mode : 'auto',
+      bodyTags: String(c.bodyTags || '').trim().slice(0, 600),
+      appearanceTags,
+      accessoryTags: String(c.accessoryTags || '').trim().slice(0, 600),
+      prompt: rawPrompt.slice(0, 1200),
+      negative: String(c.negative || '').slice(0, 800),
+      activeOutfitSlot,
+      outfits,
+      references: Array.isArray(c.references)
+        ? c.references
+          .filter((r) => r && typeof r === 'object' && typeof r.dataUri === 'string' && r.dataUri)
+          .slice(0, 4)
+          .map((r, ri) => ({
+            id: String(r.id || ('ref_' + ri)).slice(0, 60),
+            label: String(r.label || '레퍼런스').slice(0, 60),
+            dataUri: r.dataUri,
+            type: ['character&style', 'character', 'style', 'outfit'].includes(r.type) ? r.type : 'character&style',
+            preferSameOutfit: Boolean(r.preferSameOutfit),
+            strength: Number.isFinite(Number(r.strength)) ? Math.min(5, Math.max(0, Number(r.strength))) : 1.0,
+            fidelity: Number.isFinite(Number(r.fidelity)) ? Math.min(1, Math.max(0, Number(r.fidelity))) : 0.6
+          }))
+        : []
+    };
+  }
+
   function defaults(){
     const groups={};
     for(const [k,v] of Object.entries(GROUPS))groups[k]=Object.fromEntries(Object.keys(v.values).map(x=>[x,true]));
@@ -201,7 +281,8 @@
       realNames:{video:true,social:true,dm:true,mobile:true,commerce:true,portal:true,adult:true},customNames:{},
       venusVfx:{enabled:true,unit:'s',venusMs:38000,crowMs:36000,abyssMs:42000},
       nai:{
-        enabled:false,autoUpgradeLegacyTags:true,promptMode:'aux_convert',auxProvider:'host',auxModel:'',auxEndpoint:'',auxLocation:'us-central1',auxProject:'',
+        enabled:false,autoUpgradeLegacyTags:true,promptMode:'aux_convert',promptPriority:'danbooru_first',auxFailPolicy:'abort',
+        auxProvider:'host',auxModel:'',auxEndpoint:'',auxLocation:'us-central1',auxProject:'',
         model:'NAID5F',resolutionTier:'opus_free',storageFormat:'webp',webpQuality:0.88,storageBackend:'hybrid',
         maxPerTurn:4,maxLogCount:200,uiExclusionNegative:true,uiExclusionCustom:'',
         defaultStyleId:'naia_new_one',customStyles:[],styleGroups:[],groupStyleMap:{},platformStyleMap:{},
@@ -364,6 +445,8 @@
       if(typeof sn.enabled==='boolean')tn.enabled=sn.enabled;
       if(typeof sn.autoUpgradeLegacyTags==='boolean')tn.autoUpgradeLegacyTags=sn.autoUpgradeLegacyTags;
       if(['aux_convert','aux_auto','main_direct'].includes(sn.promptMode))tn.promptMode=sn.promptMode;
+      if(['danbooru_first','danbooru_only'].includes(sn.promptPriority))tn.promptPriority=sn.promptPriority;
+      if(['abort','fallback_warn'].includes(sn.auxFailPolicy))tn.auxFailPolicy=sn.auxFailPolicy;
       if(['host','openai','gemini','vertex','anthropic','openrouter','custom'].includes(sn.auxProvider))tn.auxProvider=sn.auxProvider;
       for(const sk of ['auxModel','auxEndpoint','auxLocation','auxProject','uiExclusionCustom','defaultStyleId']){
         if(typeof sn[sk]==='string')tn[sk]=sn[sk].slice(0,sk==='uiExclusionCustom'?800:200);
@@ -407,24 +490,9 @@
         const bpOut={};
         for(const [bid,prof] of Object.entries(sn.botProfiles).slice(0,80)){
           if(!prof||typeof prof!=='object')continue;
-          const chars=Array.isArray(prof.characters)?prof.characters.filter(c=>c&&typeof c==='object').slice(0,24).map((c,idx)=>({
-            id:String(c.id||('ch_'+idx)).slice(0,60),
-            role:c.role==='main'||c.role==='persona'?'main'===c.role?'main':'persona':'extra',
-            name:String(c.name||'').slice(0,80),
-            aliases:Array.isArray(c.aliases)?c.aliases.filter(a=>typeof a==='string'&&a.trim()).map(a=>a.trim().slice(0,60)).slice(0,12):[],
-            prompt:String(c.prompt||'').slice(0,1200),
-            negative:String(c.negative||'').slice(0,800),
-            mode:c.mode==='always'?'always':'auto',
-            references:Array.isArray(c.references)?c.references.filter(r=>r&&typeof r==='object'&&typeof r.dataUri==='string'&&r.dataUri).slice(0,4).map((r,ri)=>({
-              id:String(r.id||('ref_'+ri)).slice(0,60),
-              label:String(r.label||'레퍼런스').slice(0,60),
-              dataUri:r.dataUri,
-              type:['character&style','character','style','outfit'].includes(r.type)?r.type:'character&style',
-              preferSameOutfit:Boolean(r.preferSameOutfit),
-              strength:Number.isFinite(Number(r.strength))?Math.min(5,Math.max(0,Number(r.strength))):1.0,
-              fidelity:Number.isFinite(Number(r.fidelity))?Math.min(1,Math.max(0,Number(r.fidelity))):0.6
-            })):[]
-          })):[];
+          const chars=Array.isArray(prof.characters)
+            ? prof.characters.filter(c=>c&&typeof c==='object').slice(0,24).map((c,idx)=>normalizeNaiCharacter(c,idx))
+            : [];
           bpOut[String(bid).slice(0,120)]={botName:String(prof.botName||'').slice(0,100),characters:chars};
         }
         tn.botProfiles=bpOut;

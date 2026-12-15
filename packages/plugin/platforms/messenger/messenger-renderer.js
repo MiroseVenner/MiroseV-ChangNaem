@@ -238,6 +238,14 @@
   function parseMessengerBody(lines) {
     const items = [];
     let pendingReply = null;
+    const fallbackSender = () => {
+      for (let i = items.length - 1; i >= 0; i--) {
+        if (items[i].kind === 'msg' && items[i].sender) {
+          return { sender: items[i].sender, self: Boolean(items[i].self) };
+        }
+      }
+      return { sender: '상대', self: false };
+    };
     for (const rawLine of lines) {
       const s = rawLine.trim();
       if (!s) continue;
@@ -255,25 +263,25 @@
       }
 
       if (parseCnuiIllustTag(s, { allowLegacy: true })) {
-        items.push({ kind: 'msg', sender: '상대', self: false, meta: { time: '', read: '', views: '' }, body: s, reply: pendingReply });
+        items.push({ kind: 'msg', ...fallbackSender(), meta: { time: '', read: '', views: '' }, body: s, reply: pendingReply });
         pendingReply = null;
         continue;
       }
 
       m = /^\[(?:사진|이미지|Photo|Image)\s*:\s*(.+?)\]$/i.exec(s);
       if (m) {
-        items.push({ kind: 'msg', sender: '상대', self: false, meta: { time: '', read: '', views: '' }, body: s, reply: pendingReply });
+        items.push({ kind: 'msg', ...fallbackSender(), meta: { time: '', read: '', views: '' }, body: s, reply: pendingReply });
         pendingReply = null;
         continue;
       }
       m = /^\[(?:스티커|이모티콘|Sticker)\s*:\s*(.+?)\]$/i.exec(s);
       if (m) {
-        items.push({ kind: 'msg', sender: '상대', self: false, meta: { time: '', read: '', views: '' }, body: s, reply: pendingReply });
+        items.push({ kind: 'msg', ...fallbackSender(), meta: { time: '', read: '', views: '' }, body: s, reply: pendingReply });
         pendingReply = null;
         continue;
       }
 
-      const row = /^-\s+([^:()\[\]\r\n]+(?:\([^()]*\))?)\s*:\s*([\s\S]*)$/.exec(s);
+      const row = /^-\s+([^:：()\[\]\r\n]+(?:\([^()]*\))?)\s*[:：]\s*([\s\S]*)$/.exec(s);
       if (!row) return { ok: false, items };
       let senderRaw = row[1].trim();
       let meta = { time: '', read: '', views: '' };

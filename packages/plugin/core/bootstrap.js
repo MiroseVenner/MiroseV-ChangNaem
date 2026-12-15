@@ -15,12 +15,12 @@
       if(['auto','risuai','pocketrisu'].includes(savedHost))hostPreference=savedHost;
     }catch(error){console.warn('[CNUI] Host preference unavailable',error);}
     await refreshHostDetection();
+    await loadPocketDbConsent();
     const initPerms=await requestAllCnuiPermissions('초기 설치 · 업데이트 권한 확인',{requireDbWrite:false,registerHandlers:true});
     if(typeof naiLoadAuth==='function'){try{await naiLoadAuth();}catch(error){console.warn('[CNUI NAI] Auth load skipped',error);}}
     if(typeof naiInitVault==='function'){try{await naiInitVault();}catch(error){console.warn('[CNUI NAI] Vault init skipped',error);}}
     if(typeof cnuiNaiRuntimeEnabled==='function'&&cnuiNaiRuntimeEnabled()){
       invalidateDisplayCache();
-      if(typeof naiTriggerChatRefresh==='function')naiTriggerChatRefresh().catch(()=>{});
     }
     if(config.enabled && config.autoRuntimeCss){
       await applyRuntimeStyle();
@@ -46,11 +46,34 @@
     if(typeof naiInitChatDelegation==='function'){
       try{await naiInitChatDelegation();}catch(error){console.warn('[CNUI NAI] Chat delegation skipped',error);}
     }
+    // v0.9.3 → v0.9.4: one-shot lorebook module check while idle (헌법 제1·3조 유휴 예외).
+    // Not awaited, deferred when settings window is open; never calls non-existent API.isDoingChat.
+    let cnuiLoreBootTimer=null;
+    let cnuiLoreBootSnapshot=initPerms?.db||null;
+    const runBootLoreSync=async()=>{
+      cnuiLoreBootTimer=null;
+      if(cnuiUnloaded)return;
+      if(cnuiSettingsModalOpen){cnuiLoreBootPending=true;return;}
+      const snapshot=cnuiLoreBootSnapshot;cnuiLoreBootSnapshot=null;
+      await queueLoreSync({reason:'boot',dbSnapshot:snapshot});
+      if(!cnuiUnloaded&&typeof cnuiMenuBadge==='object'&&typeof cnuiMenuBadge.scheduleSync==='function')cnuiMenuBadge.scheduleSync();
+    };
+    cnuiLoreBootTimer=setTimeout(()=>{runBootLoreSync().catch(error=>console.warn('[CNUI] Boot lorebook sync skipped',error));},1500);
     if(API.onUnload)await API.onUnload(async()=>{
+      if(cnuiLoreBootTimer){clearTimeout(cnuiLoreBootTimer);cnuiLoreBootTimer=null;}
+      cnuiLoreBootPending=false;
+      // v0.9.3 (user decision): switch our lorebook module off when the plugin unloads.
+      // Best effort with a time cap; installed entries and user edits are kept.
+      if(config.loreEnabled!==false){
+        try{
+          await Promise.race([queueLoreSync({reason:'unload'}),new Promise(resolve=>setTimeout(resolve,3000))]);
+        }catch{}
+      }
       cnuiUnloaded=true;
       cnuiSettingsModalOpen=false;
       cnuiDisplayHandlerRegistered=false;
       cnuiOutputHandlerRegistered=false;
+      cnuiChatOutputListenerRegistered=false;
       pocketLoreSessionConsent=false;
       if(cnuiMenuObserver&&typeof cnuiMenuObserver.disconnect==='function'){
         try{await cnuiMenuObserver.disconnect();}catch{}
@@ -64,6 +87,7 @@
       await removeRuntimeStyle();
       try{await API.removeRisuScriptHandler('display',displayHandler);}catch{}
       if(typeof naiOutputHandler==='function'){try{await API.removeRisuScriptHandler('output',naiOutputHandler);}catch{}}
+      if(typeof naiChatOutputListener==='function'&&typeof API.removeRisuChatListener==='function'){try{await API.removeRisuChatListener('output',naiChatOutputListener);}catch{}}
       if(typeof API.unregisterUIPart==='function'){try{await API.unregisterUIPart(CNUI_MENU_ID);}catch{}}
     });
     console.log(`[CNUI] beta v${VERSION} loaded; host: ${hostStateLabel()}; runtimeCSS: ${runtimeCssStatus}`);

@@ -450,7 +450,7 @@
           base_caption: promptText,
           char_captions: charCaptions
         },
-        use_coords: false,
+        use_coords: charCaptions.length >= 2 && charCaptions.some((c) => c.centers && (c.centers[0]?.x !== 0.5 || c.centers[0]?.y !== 0.5)),
         use_order: true
       },
       v4_negative_prompt: {

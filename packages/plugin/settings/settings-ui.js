@@ -44,6 +44,8 @@
         statusKey='needed';
       }else if(!config.enabled){
         statusKey='paused';
+      }else if(cnuiLoreAutoIssue){
+        statusKey='repair';
       }else if(runtimeCssStatus==='active'){
         statusKey='active';
       }else{
@@ -300,20 +302,138 @@
     </div></div>`;
   }
 
+  const NAI_BODY_QUICK_CHIPS = Object.freeze([
+    '1girl','1boy','petite','tall','slim waist','wide hips',
+    'medium breasts','large breasts','flat chest','muscular'
+  ]);
+  const NAI_FALLBACK_OUTFIT_SLOTS = Object.freeze([
+    {id:'everyday',label:'평상복 / 일상',hint:'casual clothes, daily wear'},
+    {id:'underwear',label:'속옷 / 란제리',hint:'black lace bra, matching panties'},
+    {id:'swimwear',label:'수영복',hint:'bikini, swimsuit'},
+    {id:'sleepwear',label:'잠옷 / 홈웨어',hint:'pajamas, oversized t-shirt, shorts'},
+    {id:'formal',label:'정장 / 파티',hint:'evening dress, formal wear'},
+    {id:'business',label:'출근 / 비즈니스',hint:'office lady, blazer, pencil skirt'},
+    {id:'athletic',label:'운동복',hint:'tracksuit, sports bra, yoga pants'},
+    {id:'outerwear',label:'외출 / 아우터',hint:'coat, scarf, boots'}
+  ]);
+  const NAI_GALLERY_CATEGORIES = Object.freeze([
+    {id:'all',label:'전체'},
+    {id:'standalone',label:'단독 삽화'},
+    {id:'broadcast',label:'방송'},
+    {id:'community',label:'커뮤니티'},
+    {id:'sns',label:'SNS·블로그'},
+    {id:'messenger',label:'메신저'},
+    {id:'shortform',label:'숏폼·모바일'},
+    {id:'other',label:'기타'}
+  ]);
+  const NAI_CAT_SETS = Object.freeze({
+    standalone: new Set(['','standalone','illust','general','prose']),
+    broadcast: new Set(['chzzk','soop','twitch','ytlive','kick','virtualstream','tvnews','cctv','videocall']),
+    community: new Set(['dc','dcminor','dcmini','arca','fm','naver','ruli','blind','everytime','theqoo','pann','inven','bobae','clien','ppomppu','reddit','fourchan','achan','virtualcommunity','dwforum']),
+    sns: new Set(['x','instagram','weverse','threads','bluesky','blog','creator','ytvideo','patreon','rplay','pornhub','onlyfans']),
+    messenger: new Set(['kakao','line','telegram','iosmsg','androidmsg','discord','karrotchat','bubble','whatsapp','instagramdm','xdm','generalmsg','chatgpt','gemini','claude','grok','characterai','novelstory','novelimage','risuai']),
+    shortform: new Set(['ytshorts','tiktok','chzzkclip','soopclip','lockscreen','phone','finance','utility','transit','ticket','mobileid','music','dating'])
+  });
+  function getNaiDefaultOutfitSlots(){
+    return (typeof NAI_DEFAULT_OUTFIT_SLOTS!=='undefined'&&Array.isArray(NAI_DEFAULT_OUTFIT_SLOTS)&&NAI_DEFAULT_OUTFIT_SLOTS.length)
+      ?NAI_DEFAULT_OUTFIT_SLOTS:NAI_FALLBACK_OUTFIT_SLOTS;
+  }
+  function safeNormalizeNaiChar(raw){
+    if(typeof normalizeNaiCharacter==='function')return normalizeNaiCharacter(raw);
+    const src=raw&&typeof raw==='object'?raw:{};
+    const defaultsList=getNaiDefaultOutfitSlots();
+    const outfits={};
+    for(const sl of defaultsList){
+      const prev=src.outfits&&typeof src.outfits[sl.id]==='object'?src.outfits[sl.id]:null;
+      outfits[sl.id]={id:sl.id,label:String(prev?.label||sl.label),tags:String(prev?.tags||''),custom:false};
+    }
+    if(src.outfits&&typeof src.outfits==='object'){
+      for(const [k,v] of Object.entries(src.outfits)){
+        if(!v||outfits[k])continue;
+        outfits[k]={id:String(v.id||k),label:String(v.label||k),tags:String(v.tags||''),custom:true};
+      }
+    }
+    const activeOutfitSlot=outfits[src.activeOutfitSlot]?src.activeOutfitSlot:'everyday';
+    return {
+      id:String(src.id||('ch_'+Date.now().toString(36))),
+      role:['main','persona','extra'].includes(src.role)?src.role:'extra',
+      name:String(src.name||''),
+      aliases:Array.isArray(src.aliases)?src.aliases.map(s=>String(s||'').trim()).filter(Boolean):[],
+      mode:['auto','always','default_selfie'].includes(src.mode)?src.mode:'auto',
+      bodyTags:String(src.bodyTags||''),
+      appearanceTags:String(src.appearanceTags!==undefined?src.appearanceTags:(src.prompt||'')),
+      accessoryTags:String(src.accessoryTags||''),
+      prompt:String(src.prompt||''),
+      negative:String(src.negative||''),
+      activeOutfitSlot,
+      outfits,
+      references:Array.isArray(src.references)?src.references:[]
+    };
+  }
+  function hasCommaTag(csv,tag){
+    const needle=String(tag||'').trim().toLowerCase();
+    if(!needle)return false;
+    return String(csv||'').split(',').some(t=>t.trim().toLowerCase()===needle);
+  }
+  function toggleCommaTag(csv,tag){
+    const needle=String(tag||'').trim();
+    const needleLow=needle.toLowerCase();
+    const parts=String(csv||'').split(',').map(s=>s.trim()).filter(Boolean);
+    const idx=parts.findIndex(s=>s.toLowerCase()===needleLow);
+    if(idx>=0)parts.splice(idx,1);
+    else parts.push(needle);
+    return parts.join(', ');
+  }
+  function classifyNaiGalleryPlatform(plat){
+    const key=String(plat||'').trim().toLowerCase();
+    if(NAI_CAT_SETS.standalone.has(key))return 'standalone';
+    if(NAI_CAT_SETS.broadcast.has(key))return 'broadcast';
+    if(NAI_CAT_SETS.community.has(key))return 'community';
+    if(NAI_CAT_SETS.sns.has(key))return 'sns';
+    if(NAI_CAT_SETS.messenger.has(key))return 'messenger';
+    if(NAI_CAT_SETS.shortform.has(key))return 'shortform';
+    return 'other';
+  }
+  function naiGalleryPlatformLabel(plat){
+    const key=String(plat||'').trim();
+    if(!key||key==='standalone'||key==='illust'||key==='general'||key==='prose')return '단독 삽화';
+    return PLATFORM_INDEX[key]?.ko||key;
+  }
+  function formatNaiLogTs(ts){
+    const n=Number(ts)||0;
+    if(!n)return '-';
+    const d=new Date(n);
+    const pad=v=>String(v).padStart(2,'0');
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  function naiBackendBadgeLabel(log){
+    if(log?.inlayId||log?.backend==='host_inlay')return '인레이';
+    if(log?.assetId||log?.backend==='host_module')return '모듈 보관함';
+    return '로컬 저장소';
+  }
+  function naiAuxStatusLabel(status){
+    if(status==='ok')return '보조AI Danbooru';
+    if(status==='fallback')return '폴백 원문';
+    if(status==='direct')return '메인 직접';
+    return '';
+  }
+
   function versionManualMarkup(){
     return `<div class="cn-submodal-backdrop" id="cnui-manual-modal" hidden><div class="cn-submodal" role="dialog" aria-modal="true" aria-labelledby="cnui-manual-title" tabindex="-1">
       <header class="cn-submodal-head">
         <div>
           <h2 id="cnui-manual-title">창냄 v${VERSION} 베타 · 변경 사항 및 사용 설명서</h2>
-          <div class="cn-hint">v0.1.9.3 → v${VERSION} 누적 9개 버전 요약 · by ${BRAND_NAME}</div>
+          <div class="cn-hint">v0.1.9.3 → v${VERSION} 누적 12개 버전 요약 · by ${BRAND_NAME}</div>
         </div>
         <button class="cn-sp-outline-btn sm" id="manual-close-top" type="button">닫기 ✕</button>
       </header>
       <div class="cn-submodal-body">
-        <div class="cn-guide" style="border-color:rgba(245,158,11,.55);background:rgba(245,158,11,.10)"><strong>⚠️ v${VERSION} 업데이트 필수 안내 — 로어북 동기화 필수</strong>
-• 이번 버전은 <strong>NovelAI 삽화 유도 로어북(#328~#330, <code>insertorder: 135</code>, 기존 <code>[장면:]</code>·<code>[사진:]</code> 오버라이드 및 창 내부 배치 예시)</strong>이 갱신되었습니다.
-• 업데이트 후 반드시 <strong>설정 창 하단 [변경 적용]</strong> 또는 <strong>‘🎨 NovelAI 삽화’ 탭 상단의 [로어북 지금 동기화]</strong> 버튼을 눌러 로어북을 <code>v${VERSION}</code>으로 동기화해 주세요. (동기화하지 않으면 구버전 로어북이 남아 LLM이 삽화 태그를 정상 유도하지 못합니다.)</div>
-        <div class="cn-guide"><strong>v0.1.9.3 → v${VERSION} 베타 누적 변경 요약 (v0.3.0 → v0.4.0 → v0.4.5 → v0.5.0 → v0.5.5 → v0.6.0 → v0.7.0 → v0.9.0 → v0.9.1 → v${VERSION})</strong>
+        <div class="cn-guide" style="border-color:rgba(245,158,11,.55);background:rgba(245,158,11,.10)"><strong>✨ v${VERSION} — Danbooru/V5 태거 · 심즈4 의상 슬롯 · 4모듈 분할 · 3단 삽화 스튜디오</strong>
+• <strong>Danbooru/V5 정밀 태거 &amp; 창 맥락 반영:</strong> 게시글 본문·댓글의 구도·소품을 함께 읽어 Danbooru 표준 태그 우선(+NAI 강조 문법)으로 정밀 변환하며, 보조 AI 실패 시 한글 원문 오출력을 막는 안전 중단 정책을 기본 적용합니다.
+• <strong>👤 캐릭터 외형 &amp; 심즈4 의상 슬롯:</strong> 봇 카드·로어북에서 보조 AI로 캐릭터 외형·의상을 자동 추출하고, 체형 퀵칩 + 8종 기본 의상 슬롯(일상·속옷·수영복·잠옷·정장·비즈니스·운동복·아우터) + 커스텀 의상 슬롯을 관리합니다.
+• <strong>4모듈 분할 로어북:</strong> 기존 단일 로어북을 <b>문법(S)</b> · <b>분위기(R)</b> · <b>삽화(NAI)</b> + <b>이미지 보관함</b> 4개 모듈로 분리해 토큰·로딩을 최적화하고, 구 통합 로어북은 사용자 편집을 안전 이관한 뒤 비활성 백업으로 보존합니다.
+• <strong>🖼 3단 삽화 이미지 스튜디오:</strong> 서비스/카테고리 필터 → 대형 프리뷰(이전/다음·프롬프트 복사·새/같은 시드 재생성·즐겨찾기) → 지연 로딩 썸네일 그리드로 생성 삽화를 한눈에 관리합니다.</div>
+        <div class="cn-guide"><strong>v0.1.9.3 → v${VERSION} 베타 누적 변경 요약 (v0.3.0 → v0.4.0 → v0.4.5 → v0.5.0 → v0.5.5 → v0.6.0 → v0.7.0 → v0.9.0 → v0.9.1 → v0.9.2 → v0.9.3 → v${VERSION})</strong>
 • <strong>NovelAI V5 / V4.5 삽화 생성 엔진 (v0.7.0~v${VERSION}, 기본 OFF · Zero-Cost)</strong>: 19개 플랫폼 <b>[🖼장면:]</b>·<b>[🖼방송화면:]</b>·<b>[🖼짤방:]</b>·<b>[🖼사진:]</b>·<b>[🖼배경:]</b> 및 단독 산문 <b>[🖼삽화:]</b> 슬롯 자동 렌더링, 기존 <b>[장면:]</b>·<b>[사진:]</b>·<b>[짤방:]</b> 태그 자동 삽화 변환 옵션, SafeElement 실시간 페인팅 &amp; 보관함 즉시 복원, 로어북 #328~#330 원클릭 동기화 진단, 다중 API 키 라운드로빈, 내장 14종 그림체 + NAIA <code>.json</code> 프리셋, 랜덤 그림체 그룹·플랫폼별 매트릭스, 봇별 캐릭터 &amp; V5 Reference, 7종 보조 LLM, 생성 로그·갤러리 뷰어.
 • <strong>베타 전환 · 설정 창 개편 · 초기 권한 (v${VERSION})</strong>: 1줄 플러그인 메뉴(창냄) + 상태 알약 배지, RisuPotify 스타일 단일 컬럼 설정 창 &amp; 4종 화면 테마(리스포티파이·장미서재·백합정원·블랙앤화이트), 설치·업데이트 시 초기 4종 권한 일괄 요청(DB 읽기·화면 DOM 제어·채팅 스크립트 훅·DB 쓰기), 네이티브 자동 업데이트(<code>dist/cnui.js</code>).
 • <strong>휴대폰 4기종 프레임 · 모바일 일상 · 숏폼 (v0.3.0)</strong>: 4기종 PNG 휴대폰 베젤(<code>|최신아이폰</code>·<code>|구형아이폰</code>·<code>|최신갤럭시</code>·<code>|구형갤럭시</code>), 모바일 일상 4종(잠금·전화·은행·메모/지도/배달), 숏폼 4종(유튜브 쇼츠·틱톡·치지직/숲 클립).
@@ -366,7 +486,7 @@
   function countDraftDiff(base,next){
     if(!base||!next)return {count:0,cssNeedsUpdate:false,loreNeedsSync:false};
     let count=0;
-    const scalars=['enabled','legacy','avoidLegacyModule','svgBadges','socialAvatars','atmosphere','ultraLight','autoRuntimeCss','fullCssCompat','uiTheme','mode','messengerTimeMode','deviceViewMode','venusBlessing','loreChoiceMode'];
+    const scalars=['enabled','loreEnabled','legacy','avoidLegacyModule','svgBadges','socialAvatars','atmosphere','ultraLight','autoRuntimeCss','fullCssCompat','uiTheme','mode','messengerTimeMode','deviceViewMode','venusBlessing','loreChoiceMode'];
     for(const k of scalars)if(base[k]!==next[k])count++;
     for(const id of PLATFORM_IDS){
       if(!!base.platformSelections?.[id]!==!!next.platformSelections?.[id])count++;
@@ -379,11 +499,15 @@
     if(!equal(base.allowedBots,next.allowedBots))count++;
     const naiLegacyUpgradeDiff=!!base.nai?.autoUpgradeLegacyTags!==!!next.nai?.autoUpgradeLegacyTags;
     if(naiLegacyUpgradeDiff)count++;
-    const baseNaiRest=base.nai?{...base.nai,autoUpgradeLegacyTags:undefined}:null;
-    const nextNaiRest=next.nai?{...next.nai,autoUpgradeLegacyTags:undefined}:null;
+    const naiPromptPriorityDiff=(base.nai?.promptPriority||'danbooru_first')!==(next.nai?.promptPriority||'danbooru_first');
+    if(naiPromptPriorityDiff)count++;
+    const naiAuxFailPolicyDiff=(base.nai?.auxFailPolicy||'abort')!==(next.nai?.auxFailPolicy||'abort');
+    if(naiAuxFailPolicyDiff)count++;
+    const baseNaiRest=base.nai?{...base.nai,autoUpgradeLegacyTags:undefined,promptPriority:undefined,auxFailPolicy:undefined}:null;
+    const nextNaiRest=next.nai?{...next.nai,autoUpgradeLegacyTags:undefined,promptPriority:undefined,auxFailPolicy:undefined}:null;
     if(!equal(baseNaiRest,nextNaiRest))count++;
     const cssNeedsUpdate=base.enabled!==next.enabled||base.autoRuntimeCss!==next.autoRuntimeCss||base.venusBlessing!==next.venusBlessing||!!base.fullCssCompat!==!!next.fullCssCompat||!!base.nai?.enabled!==!!next.nai?.enabled||(!next.fullCssCompat&&!equal(base.platformSelections,next.platformSelections));
-    const loreNeedsSync=!equal(base.platformSelections,next.platformSelections)||!equal(base.loreChoices,next.loreChoices)||base.loreChoiceMode!==next.loreChoiceMode||base.atmosphere!==next.atmosphere||!equal(base.realNames,next.realNames)||!equal(base.customNames,next.customNames)||!!base.nai?.enabled!==!!next.nai?.enabled||(base.nai?.promptMode||'aux_convert')!==(next.nai?.promptMode||'aux_convert');
+    const loreNeedsSync=base.enabled!==next.enabled||base.loreEnabled!==next.loreEnabled||!equal(base.platformSelections,next.platformSelections)||!equal(base.loreChoices,next.loreChoices)||base.loreChoiceMode!==next.loreChoiceMode||base.atmosphere!==next.atmosphere||!equal(base.realNames,next.realNames)||!equal(base.customNames,next.customNames)||!!base.nai?.enabled!==!!next.nai?.enabled||(base.nai?.promptMode||'aux_convert')!==(next.nai?.promptMode||'aux_convert');
     return {count,cssNeedsUpdate,loreNeedsSync};
   }
 
@@ -527,6 +651,7 @@
               </div>
               <div id="scanstatus" class="cn-status-box" aria-live="polite">CSS 상태 확인 중...</div>
               <div id="lorestatus" class="cn-status-box" aria-live="polite">${esc(loreSyncState)}</div>
+              <div id="general-split-lore-chips" class="cn-split-lore-bar" aria-live="polite"></div>
             </div>
           </div>
 
@@ -540,6 +665,7 @@
               <div class="cn-sp-row-ctrl"><select class="cn-sp-select" id="uiTheme" aria-label="화면 테마">${themeOptionsHtml}</select></div>
             </div>
             ${settingsToggle('enabled','플러그인 활성화','채팅창의 방송·커뮤니티·메신저 문법을 디스플레이 창 UI로 변환합니다.',config.enabled)}
+            ${settingsToggle('loreEnabled','로어북 모듈 자동 켜기·동기화 (권장)','플러그인이 켜질 때 창냄 로어북 모듈을 자동으로 설치·켜기하고 설정과 맞춥니다. 플러그인을 끄면 모듈도 꺼집니다. 끄면 직접 관리합니다.',config.loreEnabled!==false)}
             ${settingsToggle('ultraLight','초경량 모드 (Zero-Lag 극대화)','창이 수십 개 이상일 때 그림자·애니메이션 효과를 꺼서 반응 속도를 최대로 높입니다.',config.ultraLight)}
             ${settingsToggle('autoRuntimeCss','새로고침 없는 런타임 CSS 우선 적용','지원 환경에서 DB 수정·F5 없이 디자인 CSS를 즉시 주입합니다.',config.autoRuntimeCss)}
             ${settingsToggle('fullCssCompat','비활성 플랫폼 CSS도 함께 포함 (구 로그 호환)','끄면 활성화된 플랫폼의 CSS만 경량 조립해 모바일 파싱 속도를 높입니다.',config.fullCssCompat)}
@@ -668,19 +794,31 @@
             <details class="cn-details" id="adv-lore-viewer">
               <summary>2. 로어북 내용 확인 뷰어 & PocketRisu 진단</summary>
               <div class="cn-details-body">
-                <p class="cn-hint">PocketRisu·RisuAI에 설치된 창냄 로어북의 실제 본문·키워드·활성 상태(<code>@@dont_activate</code>)를 직접 조회합니다.</p>
+                <p class="cn-hint">PocketRisu·RisuAI에 설치된 창냄 3분할 로어북(문법·분위기·삽화)의 실제 본문·키워드·활성 상태(<code>@@dont_activate</code>)를 직접 조회합니다.</p>
+                <div id="adv-split-lore-chips" class="cn-split-lore-bar"></div>
                 <div id="lore-diag-box" class="cn-status-box">로어북 정보를 불러오는 중입니다...</div>
+                <div class="cn-subtabs" role="tablist" aria-label="로어북 모듈 필터" style="margin-bottom:4px">
+                  <button type="button" class="cn-btn sm active" data-lore-part-tab="all" aria-selected="true">전체</button>
+                  <button type="button" class="cn-btn sm" data-lore-part-tab="syntax" aria-selected="false">문법(S)</button>
+                  <button type="button" class="cn-btn sm" data-lore-part-tab="atmosphere" aria-selected="false">분위기(R)</button>
+                  <button type="button" class="cn-btn sm" data-lore-part-tab="illust" aria-selected="false">삽화(NAI)</button>
+                </div>
                 <div class="cn-lore-toolbar">
                   <input type="search" id="lore-viewer-search" class="cn-lore-search" placeholder="항목명·키워드·본문 검색 (예: 치지직, SOOP, R-008, 카톡)">
                   <select id="lore-viewer-filter" class="cn-sp-select" style="min-width:130px">
-                    <option value="all">전체 보기</option>
+                    <option value="all">상태 전체</option>
                     <option value="S">기본 문법 (S)</option>
                     <option value="R">현실성 보강 (R)</option>
                     <option value="active">활성 항목만</option>
                     <option value="inactive">비활성 항목만</option>
                   </select>
                   <button type="button" class="cn-sp-outline-btn sm" id="lore-viewer-refresh">새로 조회 ↻</button>
-                  <button type="button" class="cn-sp-outline-btn sm" id="lore-download-risum">.risum 다운로드</button>
+                </div>
+                <div class="cn-row">
+                  <span class="cn-hint">개별 .risum 내보내기:</span>
+                  <button type="button" class="cn-sp-outline-btn sm" data-lore-export-part="syntax">문법 .risum</button>
+                  <button type="button" class="cn-sp-outline-btn sm" data-lore-export-part="atmosphere">분위기 .risum</button>
+                  <button type="button" class="cn-sp-outline-btn sm" data-lore-export-part="illust">삽화 .risum</button>
                 </div>
                 <div id="lore-viewer-list" class="cn-lore-list"></div>
               </div>
@@ -779,7 +917,54 @@
     let wizardStep=0,wizardDraft=null,wizardSelectedHost=hostPreference==='risuai'||hostPreference==='pocketrisu'?hostPreference:'';
     let venusTabReady=false,naiTabReady=false,loreTokensEnriched=false,committingDraft=false;
     let naiAuthDraft=null,naiAuthDirty=false,naiSelectedBotId='',naiEditingStyleId='',naiLoreDiag=null;
+    let naiActiveSubtab='settings';
+    const naiCharEditingSlot={};
+    const naiGalState={cat:'all',platform:'',search:'',favOnly:false,sort:'newest',pageSize:24,selectedId:''};
+    let naiGalPreviewSeq=0;
+    let loreViewerPartFilter='all';
     const wizardSteps=[...root.querySelectorAll('[data-wizard-step]')];
+
+    function renderSplitLoreChipsInto(el,res){
+      if(!el)return;
+      if(!res){el.innerHTML='';return;}
+      const partMeta=[
+        {key:'syntax',label:'문법(S)'},
+        {key:'atmosphere',label:'분위기(R)'},
+        {key:'illust',label:'삽화(NAI)'}
+      ];
+      const partsMap=(res.parts&&typeof res.parts==='object'&&!Array.isArray(res.parts))
+        ?res.parts
+        :(Array.isArray(res.parts)?Object.fromEntries(res.parts.map(p=>[p.part||p.key||p.id,p])):res);
+      const chips=partMeta.map(({key,label})=>{
+        const p=partsMap?.[key]||null;
+        if(!p)return `<span class="cn-split-lore-chip" data-state="warn">${label}: 미확인</span>`;
+        if(p.duplicate||Number(p.count||0)>1)return `<span class="cn-split-lore-chip" data-state="bad">${label}: ${esc(p.statusText||`중복(${p.count||2})`)}</span>`;
+        if(!p.installed)return `<span class="cn-split-lore-chip" data-state="warn">${label}: 미설치</span>`;
+        const isOn=Boolean(p.enabled??p.active??p.global);
+        const text=p.statusText||(isOn?'켜짐':'꺼짐');
+        const state=p.status==='outdated'?'warn':isOn?'good':(p.desiredEnabled===false?'muted':'warn');
+        return `<span class="cn-split-lore-chip" data-state="${state}">${label}: ${esc(text)}</span>`;
+      });
+      const legacy=res.legacyUnified||res.legacy||null;
+      const legacyExists=Boolean(legacy&&(legacy.present||legacy.installed||legacy.exists||legacy.count>0));
+      if(legacyExists){
+        const legacyOn=Boolean(legacy.enabled||legacy.active);
+        chips.push(`<span class="cn-split-lore-chip" data-state="${legacyOn?'warn':'muted'}">${legacyOn?'구 통합 로어북 활성(자동 OFF 예정)':'구 통합 로어북 백업 보관 중'}</span>`);
+      }
+      el.innerHTML=chips.join('');
+    }
+    async function refreshSplitLoreStatus(){
+      if(typeof inspectSplitLoreModules!=='function')return null;
+      try{
+        const res=await inspectSplitLoreModules();
+        renderSplitLoreChipsInto($('general-split-lore-chips'),res);
+        renderSplitLoreChipsInto($('adv-split-lore-chips'),res);
+        return res;
+      }catch(err){
+        console.warn('[CNUI] inspectSplitLoreModules failed',err);
+        return null;
+      }
+    }
 
     function applyThemePreview(themeId){
       const pal=CNUI_UI_THEMES[themeId]||CNUI_UI_THEMES.spotify;
@@ -926,237 +1111,331 @@
       const botIds=Object.keys(n.botProfiles||{});
       if(!naiSelectedBotId&&botIds.length)naiSelectedBotId=botIds[0];
       const curBotProf=naiSelectedBotId&&n.botProfiles?.[naiSelectedBotId]?n.botProfiles[naiSelectedBotId]:null;
+      if(curBotProf&&Array.isArray(curBotProf.characters)){
+        curBotProf.characters=curBotProf.characters.map(c=>safeNormalizeNaiChar(c));
+      }
       const curSpec=typeof getNaiModelSpec==='function'?getNaiModelSpec(n.model):{supportsCr:true,crStrengthMax:5,crFidelity:false,crOutfit:true};
+      const defaultOutfitDefs=getNaiDefaultOutfitSlots();
+      const defaultOutfitHintMap=Object.fromEntries(defaultOutfitDefs.map(s=>[s.id,s.hint||'']));
+      const totalLogCount=typeof naiGetVaultStats==='function'?(naiGetVaultStats()?.logCount||0):(typeof naiListLogs==='function'?naiListLogs().length:0);
+
+      const renderCharCard=(ch,ci)=>{
+        const allOutfits=ch.outfits||{};
+        const orderedSlots=[];
+        for(const d of defaultOutfitDefs){
+          if(allOutfits[d.id])orderedSlots.push(allOutfits[d.id]);
+        }
+        for(const [k,v] of Object.entries(allOutfits)){
+          if(v&&!defaultOutfitDefs.some(d=>d.id===k))orderedSlots.push(v);
+        }
+        const editSlotId=(naiCharEditingSlot[ch.id]&&allOutfits[naiCharEditingSlot[ch.id]])
+          ?naiCharEditingSlot[ch.id]
+          :(allOutfits[ch.activeOutfitSlot]?ch.activeOutfitSlot:(orderedSlots[0]?.id||'everyday'));
+        naiCharEditingSlot[ch.id]=editSlotId;
+        const editSlot=allOutfits[editSlotId]||{id:editSlotId,label:editSlotId,tags:'',custom:false};
+        const isDefaultSlot=ch.activeOutfitSlot===editSlotId;
+        const slotHint=defaultOutfitHintMap[editSlotId]||'영문 Danbooru 의상 태그 (쉼표로 구분)';
+
+        return `<div class="cn-nai-item" data-nai-char-card="${ci}">
+          <div class="cn-row-between">
+            <strong>${ch.role==='main'?'[메인 봇]':ch.role==='persona'?'[페르소나]':'[추가 인물]'} ${esc(ch.name||'이름 없음')}</strong>
+            <button type="button" class="cn-sp-outline-btn danger sm" data-nai-char-del="${ci}">인물 삭제</button>
+          </div>
+          <div class="cn-grid-3">
+            <div class="cn-field"><label>역할</label><select class="cn-sp-select full" data-nai-ch-f="role" data-nai-ch-i="${ci}"><option value="main" ${ch.role==='main'?'selected':''}>메인 봇</option><option value="extra" ${ch.role==='extra'?'selected':''}>추가 인물</option><option value="persona" ${ch.role==='persona'?'selected':''}>페르소나</option></select></div>
+            <div class="cn-field"><label>이름</label><input type="text" class="cn-input" data-nai-ch-f="name" data-nai-ch-i="${ci}" value="${esc(ch.name||'')}"></div>
+            <div class="cn-field"><label>포함 조건</label><select class="cn-sp-select full" data-nai-ch-f="mode" data-nai-ch-i="${ci}">
+              <option value="auto" ${ch.mode==='auto'?'selected':''}>언급 시 자동</option>
+              <option value="always" ${ch.mode==='always'?'selected':''}>항상 포함</option>
+              <option value="default_selfie" ${ch.mode==='default_selfie'?'selected':''}>언급 시 + 익명/1인칭 셀카 기본 주인공</option>
+            </select></div>
+          </div>
+          <div class="cn-field"><label>별칭 (쉼표로 구분)</label><input type="text" class="cn-input" data-nai-ch-f="aliases" data-nai-ch-i="${ci}" value="${esc((ch.aliases||[]).join(', '))}" placeholder="예: 소연, 소연이, Soyeon"></div>
+
+          <div class="cn-field">
+            <label>성별·체형 (bodyTags)</label>
+            <div class="cn-chip-row">${NAI_BODY_QUICK_CHIPS.map(tag=>`<button type="button" class="cn-tag-chip ${hasCommaTag(ch.bodyTags,tag)?'active':''}" data-nai-body-chip="${ci}" data-nai-body-tag="${esc(tag)}">${esc(tag)}</button>`).join('')}</div>
+            <textarea class="cn-textarea" style="min-height:52px" data-nai-ch-f="bodyTags" data-nai-ch-i="${ci}" placeholder="예: 1girl, slim waist, medium breasts">${esc(ch.bodyTags||'')}</textarea>
+          </div>
+          <div class="cn-field">
+            <label>고정 불변 외형 (appearanceTags · 머리·눈·피부·특징)</label>
+            <textarea class="cn-textarea" style="min-height:60px" data-nai-ch-f="appearanceTags" data-nai-ch-i="${ci}" placeholder="예: long black hair, blue eyes, mole under eye, pale skin">${esc(ch.appearanceTags||'')}</textarea>
+          </div>
+          <div class="cn-grid-2">
+            <div class="cn-field"><label>고정 장신구 (accessoryTags)</label><textarea class="cn-textarea" style="min-height:56px" data-nai-ch-f="accessoryTags" data-nai-ch-i="${ci}" placeholder="예: silver necklace, glasses, earrings">${esc(ch.accessoryTags||'')}</textarea></div>
+            <div class="cn-field"><label>인물 네거티브 (negative)</label><textarea class="cn-textarea" style="min-height:56px" data-nai-ch-f="negative" data-nai-ch-i="${ci}" placeholder="예: short hair, bangs">${esc(ch.negative||'')}</textarea></div>
+          </div>
+
+          <div class="cn-divider"></div>
+          <div class="cn-field">
+            <div class="cn-row-between">
+              <label>👗 심즈4 의상 슬롯 (상황별 영문 Danbooru 태그)</label>
+              <span class="cn-hint">기본 의상: <b>${esc(allOutfits[ch.activeOutfitSlot]?.label||ch.activeOutfitSlot)}</b></span>
+            </div>
+            <div class="cn-outfit-strip">${orderedSlots.map(sl=>{
+              const filled=String(sl.tags||'').trim().length>0;
+              const isAct=sl.id===editSlotId;
+              const isDef=sl.id===ch.activeOutfitSlot;
+              return `<button type="button" class="cn-outfit-pill ${isAct?'active':''} ${isDef?'is-default':''}" data-nai-outfit-sel="${ci}:${esc(sl.id)}">${filled?'<span class="cn-outfit-dot" aria-hidden="true"></span>':''}${isDef?'★ ':''}<span>${esc(sl.label||sl.id)}</span>${sl.custom?`<span class="cn-outfit-del" role="button" tabindex="0" title="커스텀 슬롯 삭제" data-nai-outfit-del="${ci}:${esc(sl.id)}">×</span>`:''}</button>`;
+            }).join('')}</div>
+            <div class="cn-outfit-editor">
+              <div class="cn-row-between">
+                <strong style="font-size:12.5px">${esc(editSlot.label||editSlotId)} ${isDefaultSlot?'<span class="cn-sp-badge">기본 의상</span>':''}</strong>
+                <button type="button" class="cn-sp-outline-btn sm" data-nai-outfit-set-default="${ci}:${esc(editSlotId)}" ${isDefaultSlot?'disabled':''}>이 슬롯을 기본 의상으로 설정</button>
+              </div>
+              <textarea class="cn-textarea" style="min-height:58px" data-nai-outfit-tags="${ci}:${esc(editSlotId)}" placeholder="${esc(slotHint)}">${esc(editSlot.tags||'')}</textarea>
+            </div>
+            <div class="cn-row">
+              <input type="text" class="cn-input" style="flex:1;min-width:160px;min-height:36px;padding:6px 10px" data-nai-outfit-new-label="${ci}" placeholder="새 커스텀 의상 슬롯 이름 (예: 교복, 무대의상)">
+              <button type="button" class="cn-sp-outline-btn sm" data-nai-outfit-add="${ci}">+ 의상 슬롯 추가</button>
+            </div>
+          </div>
+
+          <div class="cn-divider"></div>
+          <div class="cn-row">
+            <strong style="font-size:12.5px">V5 레퍼런스 이미지 (${(ch.references||[]).length}/4)</strong>
+            <button type="button" class="cn-sp-outline-btn sm" data-nai-ref-avatar="${ci}">봇 아바타 자동 가져오기</button>
+            <label class="cn-sp-outline-btn sm" style="cursor:pointer">📁 이미지 업로드<input type="file" accept="image/*" data-nai-ref-upload="${ci}" hidden></label>
+          </div>
+          ${(ch.references||[]).map((rf,ri)=>`<div class="cn-nai-item" style="flex-direction:row;align-items:flex-start;flex-wrap:wrap">
+            <img class="cn-nai-ref-thumb" src="${esc(rf.dataUri)}" alt="">
+            <div style="flex:1;min-width:200px;display:flex;flex-direction:column;gap:8px">
+              <div class="cn-grid-2">
+                <div class="cn-field"><label>레퍼런스 유형</label><select class="cn-sp-select full" data-nai-ref-f="type" data-nai-ch-i="${ci}" data-nai-ref-i="${ri}">
+                  <option value="character&style" ${rf.type==='character&style'?'selected':''}>Character & Style</option>
+                  <option value="character" ${rf.type==='character'?'selected':''}>Character</option>
+                  <option value="style" ${rf.type==='style'?'selected':''}>Style</option>
+                  ${curSpec.crOutfit?`<option value="outfit" ${rf.type==='outfit'?'selected':''}>Outfit (V5 전용)</option>`:''}
+                </select></div>
+                <div class="cn-field"><label>Strength (${Number(rf.strength??1).toFixed(2)} / 최대 ${curSpec.crStrengthMax||5})</label><input type="range" min="0" max="${curSpec.crStrengthMax||5}" step="0.05" value="${Number(rf.strength??1)}" data-nai-ref-f="strength" data-nai-ch-i="${ci}" data-nai-ref-i="${ri}" style="width:100%"></div>
+              </div>
+              <div class="cn-row-between">
+                <label class="cn-chip-check"><input type="checkbox" data-nai-ref-f="preferSameOutfit" data-nai-ch-i="${ci}" data-nai-ref-i="${ri}" ${rf.preferSameOutfit?'checked':''}> Prefer same outfit</label>
+                ${curSpec.crFidelity?`<label class="cn-hint">Fidelity (${Number(rf.fidelity??0.6).toFixed(2)}) <input type="range" min="0" max="1" step="0.05" value="${Number(rf.fidelity??0.6)}" data-nai-ref-f="fidelity" data-nai-ch-i="${ci}" data-nai-ref-i="${ri}"></label>`:''}
+                <button type="button" class="cn-sp-outline-btn danger sm" data-nai-ref-del="${ci}:${ri}">제거</button>
+              </div>
+            </div>
+          </div>`).join('')}
+        </div>`;
+      };
 
       mount.innerHTML=`
-        <section class="cn-sp-section">
-          <h2 class="cn-sp-sec-head"><span class="cn-sp-sec-head-left">1. 기본 설정 & 다중 API 키 관리 <span class="cn-sp-badge ${n.enabled?'':'muted'}">${n.enabled?'ON':'OFF'}</span></span></h2>
-          <div class="cn-sp-inset">
-            <div class="cn-nai-item" id="nai-lore-sync-card">
-              <div class="cn-row-between" style="gap:10px;flex-wrap:wrap">
-                <div class="cn-sp-row-text" style="flex:1;min-width:210px">
-                  <span class="cn-sp-row-title">로어북 NAI 지시 상태 (#328~#330) <span class="cn-sp-badge muted" id="nai-lore-sync-badge">확인 중</span></span>
-                  <span class="cn-sp-row-desc" id="nai-lore-sync-desc">로어북 #328~#330 동기화 상태를 확인하고 있습니다...</span>
-                </div>
-                <div class="cn-row">
-                  <button type="button" class="cn-btn primary sm" id="nai-lore-sync-now">로어북 지금 동기화</button>
+        <nav class="cn-nai-subtabs" role="tablist" aria-label="NovelAI 삽화 세부 탭">
+          <button type="button" class="cn-nai-subtab ${naiActiveSubtab==='settings'?'active':''}" data-nai-subtab="settings" role="tab" aria-selected="${naiActiveSubtab==='settings'?'true':'false'}">⚙ 삽화 설정</button>
+          <button type="button" class="cn-nai-subtab ${naiActiveSubtab==='characters'?'active':''}" data-nai-subtab="characters" role="tab" aria-selected="${naiActiveSubtab==='characters'?'true':'false'}">👤 캐릭터 외형</button>
+          <button type="button" class="cn-nai-subtab ${naiActiveSubtab==='gallery'?'active':''}" data-nai-subtab="gallery" role="tab" aria-selected="${naiActiveSubtab==='gallery'?'true':'false'}">🖼 삽화 이미지 <span class="cn-sp-badge muted" id="nai-gallery-tab-count">${totalLogCount}</span></button>
+        </nav>
+
+        <!-- 서브탭 1: 삽화 설정 -->
+        <div data-nai-subpanel="settings" ${naiActiveSubtab==='settings'?'':'hidden'}>
+          <section class="cn-sp-section">
+            <h2 class="cn-sp-sec-head"><span class="cn-sp-sec-head-left">1. 기본 설정 & 다중 API 키 관리 <span class="cn-sp-badge ${n.enabled?'':'muted'}">${n.enabled?'ON':'OFF'}</span></span></h2>
+            <div class="cn-sp-inset">
+              <div class="cn-nai-item" id="nai-lore-sync-card">
+                <div class="cn-row-between" style="gap:10px;flex-wrap:wrap">
+                  <div class="cn-sp-row-text" style="flex:1;min-width:210px">
+                    <span class="cn-sp-row-title">삽화 로어북 NAI 지시 상태 (#328~#330) <span class="cn-sp-badge muted" id="nai-lore-sync-badge">확인 중</span></span>
+                    <span class="cn-sp-row-desc" id="nai-lore-sync-desc">로어북 #328~#330 동기화 상태를 확인하고 있습니다...</span>
+                  </div>
+                  <div class="cn-row">
+                    <button type="button" class="cn-btn primary sm" id="nai-lore-sync-now">로어북 지금 동기화</button>
+                  </div>
                 </div>
               </div>
-            </div>
-            ${settingsToggle('nai-enabled','NovelAI 삽화 생성 활성화','켜고 유효한 API 키를 등록하면 채팅 내 [🖼...] 슬롯을 자동으로 렌더링합니다. 끄면 비용·IPC·CSS 0.',n.enabled)}
-            ${settingsToggle('nai-auto-legacy','기존 [장면:]·[사진:]·[짤방:] 태그도 자동 삽화 변환 (권장)','메인 AI가 🖼 기호 없이 기존 [장면: ...]·[사진: ...]·[짤방: ...]·[방송화면: ...] 태그를 출력해도 자동으로 NovelAI 삽화로 변환합니다.',n.autoUpgradeLegacyTags!==false)}
-            <div class="cn-grid-2">
-              <div class="cn-field"><label for="nai-prompt-mode">프롬프트 생성 모드</label><select class="cn-sp-select full" id="nai-prompt-mode">
-                <option value="aux_convert" ${n.promptMode==='aux_convert'?'selected':''}>보조 모델 변환 (권장 · 태그 자동 번역)</option>
-                <option value="aux_auto" ${n.promptMode==='aux_auto'?'selected':''}>보조 모델 자율 (응답 분석 후 자동 삽입)</option>
-                <option value="main_direct" ${n.promptMode==='main_direct'?'selected':''}>메인 모델 직접 (보조 LLM 호출 0)</option>
-              </select></div>
-              <div class="cn-field"><label for="nai-model">NovelAI 모델</label><select class="cn-sp-select full" id="nai-model">
-                ${Object.values(typeof NAI_MODEL_SPECS!=='undefined'?NAI_MODEL_SPECS:{}).map(m=>`<option value="${esc(m.key)}" ${n.model===m.key?'selected':''}>${esc(m.label)} (${esc(m.key)})</option>`).join('')}
-              </select></div>
-              <div class="cn-field"><label for="nai-res-tier">해상도 티어</label><select class="cn-sp-select full" id="nai-res-tier">
-                <option value="opus_free" ${n.resolutionTier==='opus_free'?'selected':''}>Opus 무료 표준 (~1MP, 기본)</option>
-                <option value="small" ${n.resolutionTier==='small'?'selected':''}>소형 (빠름 · 저용량)</option>
-                <option value="large" ${n.resolutionTier==='large'?'selected':''}>대형 (고해상도 · Anlas 소모)</option>
-              </select></div>
-              <div class="cn-field"><label for="nai-max-turn">턴당 최대 자동 생성 수 (0=무제한)</label><input type="number" class="cn-input" id="nai-max-turn" min="0" max="20" value="${Number(n.maxPerTurn??4)}"></div>
-              <div class="cn-field"><label for="nai-format">저장 포맷</label><select class="cn-sp-select full" id="nai-format">
-                <option value="webp" ${n.storageFormat==='webp'?'selected':''}>WebP (권장 · 용량 75% 절감)</option>
-                <option value="png" ${n.storageFormat==='png'?'selected':''}>PNG 원본 (무손실)</option>
-              </select></div>
-              <div class="cn-field"><label for="nai-webp-q">WebP 품질 (${Math.round((n.webpQuality??0.88)*100)}%)</label><input type="range" id="nai-webp-q" min="0.5" max="1" step="0.02" value="${n.webpQuality??0.88}" style="width:100%"></div>
-              <div class="cn-field"><label for="nai-backend">이미지 저장 백엔드</label><select class="cn-sp-select full" id="nai-backend">
-                <option value="hybrid" ${n.storageBackend!=='local'?'selected':''}>영구 보관 모듈/Inlay + 로컬 IndexedDB 폴백 (권장)</option>
-                <option value="local" ${n.storageBackend==='local'?'selected':''}>로컬 IndexedDB 전용 (기기 내 저장)</option>
-              </select></div>
-              <div class="cn-field"><label for="nai-aux-provider">보조 모델 제공자 (7종)</label><select class="cn-sp-select full" id="nai-aux-provider">
-                ${Object.values(typeof NAI_LLM_PROVIDERS!=='undefined'?NAI_LLM_PROVIDERS:{}).map(p=>`<option value="${esc(p.id)}" ${n.auxProvider===p.id?'selected':''}>${esc(p.label)}</option>`).join('')}
-              </select></div>
-            </div>
-            ${auxMeta&&auxMeta.isExternal?`<div class="cn-nai-item">
+              ${settingsToggle('nai-enabled','NovelAI 삽화 생성 활성화','켜고 유효한 API 키를 등록하면 채팅 내 [🖼...] 슬롯을 자동으로 렌더링합니다. 끄면 비용·IPC·CSS 0.',n.enabled)}
+              ${settingsToggle('nai-auto-legacy','기존 [장면:]·[사진:]·[짤방:] 태그도 자동 삽화 변환 (권장)','메인 AI가 🖼 기호 없이 기존 [장면: ...]·[사진: ...]·[짤방: ...]·[방송화면: ...] 태그를 출력해도 자동으로 NovelAI 삽화로 변환합니다.',n.autoUpgradeLegacyTags!==false)}
               <div class="cn-grid-2">
-                <div class="cn-field"><label for="nai-aux-model">보조 모델 이름</label><input type="text" class="cn-input" id="nai-aux-model" value="${esc(n.auxModel||'')}" placeholder="${esc(auxMeta.placeholderModel||auxMeta.defaultModel||'')}"></div>
-                <div class="cn-field"><label for="nai-aux-key">${esc(auxMeta.keyLabel||'API 키')} ${auth.auxKeys?.[n.auxProvider]?`(저장됨: ${esc(naiMaskToken(auth.auxKeys[n.auxProvider]))})`:'(미등록)'}</label><input type="password" class="cn-input" id="nai-aux-key" placeholder="새 키 입력 시 덮어쓰기 (비워두면 유지)" autocomplete="off"></div>
-                ${auxMeta.editableEndpoint?`<div class="cn-field"><label for="nai-aux-endpoint">호출 엔드포인트 URL</label><input type="text" class="cn-input" id="nai-aux-endpoint" value="${esc(n.auxEndpoint||'')}" placeholder="https://.../v1/chat/completions"></div>`:''}
-                ${n.auxProvider==='vertex'?`<div class="cn-field"><label for="nai-aux-project">Vertex 프로젝트 ID</label><input type="text" class="cn-input" id="nai-aux-project" value="${esc(n.auxProject||'')}" placeholder="my-gcp-project"></div><div class="cn-field"><label for="nai-aux-location">Vertex 리전</label><input type="text" class="cn-input" id="nai-aux-location" value="${esc(n.auxLocation||'us-central1')}" placeholder="us-central1"></div>`:''}
-              </div>
-            </div>`:''}
-            <div class="cn-divider"></div>
-            <div class="cn-sp-row-title">다중 NovelAI API 키 (429/401/402 시 자동 라운드로빈 전환 · 설정 외부 격리 저장)</div>
-            <div id="nai-key-list">${keys.length?keys.map((k,idx)=>`<div class="cn-nai-item">
-              <div class="cn-row-between">
-                <div class="cn-row"><strong>${esc(k.label||('NAI 키 #'+(idx+1)))}</strong> <span class="cn-sp-badge muted">${esc(naiMaskToken(k.token)||'토큰 없음')}</span> ${k.lastError?`<span class="cn-sp-badge bad">${esc(k.lastError.slice(0,48))}</span>`:''}</div>
-                <div class="cn-row">
-                  <label class="cn-chip-check"><input type="checkbox" data-nai-key-toggle="${esc(k.id)}" ${k.enabled!==false?'checked':''}> 사용</label>
-                  <button type="button" class="cn-sp-outline-btn sm" data-nai-key-test="${esc(k.id)}">연결·Anlas 확인</button>
-                  <button type="button" class="cn-sp-outline-btn danger sm" data-nai-key-del="${esc(k.id)}">삭제</button>
-                </div>
-              </div>
-            </div>`).join(''):'<p class="cn-hint">등록된 NovelAI API 키가 없습니다. 아래에서 Persistent API Token(pst-...)을 추가하세요.</p>'}</div>
-            <div class="cn-grid-3" style="align-items:end">
-              <div class="cn-field"><label for="nai-new-key-label">키 라벨</label><input type="text" class="cn-input" id="nai-new-key-label" placeholder="예: 메인 Opus 계정"></div>
-              <div class="cn-field"><label for="nai-new-key-token">NovelAI Persistent Token</label><input type="password" class="cn-input" id="nai-new-key-token" placeholder="pst-..." autocomplete="off"></div>
-              <button type="button" class="cn-btn primary" id="nai-add-key-btn">+ API 키 추가</button>
-            </div>
-            <div id="nai-key-test-status" class="cn-status-box" aria-live="polite"></div>
-          </div>
-        </section>
-
-        <section class="cn-sp-section">
-          <h2 class="cn-sp-sec-head">2. 그림체 관리 & 플랫폼/그룹 매트릭스</h2>
-          <div class="cn-sp-inset">
-            <div class="cn-row">
-              <button type="button" class="cn-btn primary sm" id="nai-style-new">+ 새 그림체 추가</button>
-              <label class="cn-sp-outline-btn sm" style="cursor:pointer">📥 NAIA .json 불러오기<input type="file" id="nai-naia-import" accept=".json,application/json" hidden></label>
-              <button type="button" class="cn-sp-outline-btn sm" id="nai-style-export">📤 선택 그림체 JSON 내보내기</button>
-            </div>
-            <div class="cn-sp-row">
-              <div class="cn-field" style="flex:1"><label for="nai-style-picker">그림체 목록 (${allStyles.length}종)</label><select class="cn-sp-select full" id="nai-style-picker">${allStyles.map(s=>`<option value="${esc(s.id)}" ${(naiEditingStyleId||allStyles[0]?.id)===s.id?'selected':''}>${s.builtin?'[내장] ':'[사용자] '}${esc(s.name)}</option>`).join('')}</select></div>
-              <div class="cn-row" style="align-self:flex-end">
-                <button type="button" class="cn-sp-outline-btn sm" id="nai-style-dup">복제</button>
-                <button type="button" class="cn-sp-outline-btn danger sm" id="nai-style-del" ${!editingStyle||editingStyle.builtin?'disabled':''}>삭제</button>
-              </div>
-            </div>
-            ${editingStyle?`<div class="cn-nai-item">
-              <div class="cn-field"><label for="nai-st-name">그림체 이름 ${editingStyle.builtin?'(내장 프리셋 · 복제 후 편집 가능)':''}</label><input type="text" class="cn-input" id="nai-st-name" value="${esc(editingStyle.name)}" ${editingStyle.builtin?'disabled':''}></div>
-              <div class="cn-field"><label for="nai-st-pos">긍정 화풍 태그 (Positive Style)</label><textarea class="cn-textarea" id="nai-st-pos" ${editingStyle.builtin?'disabled':''}>${esc(editingStyle.positive||'')}</textarea></div>
-              <div class="cn-field"><label for="nai-st-neg">네거티브 태그 (Negative)</label><textarea class="cn-textarea" id="nai-st-neg" ${editingStyle.builtin?'disabled':''}>${esc(editingStyle.negative||'')}</textarea></div>
-              ${!editingStyle.builtin?'<div class="cn-row" style="justify-content:flex-end"><button type="button" class="cn-btn primary sm" id="nai-st-save">그림체 수정 반영</button></div>':''}
-            </div>`:''}
-
-            <details class="cn-details">
-              <summary>🎲 그림체 그룹 (랜덤 풀) 관리 (${(n.styleGroups||[]).length}개)</summary>
-              <div class="cn-details-body">
-                <div class="cn-field"><label for="nai-random-scope">랜덤 적용 단위</label><select class="cn-sp-select full" id="nai-random-scope">
-                  <option value="per_image" ${n.randomScope!=='per_window'?'selected':''}>매 이미지마다 랜덤 선택</option>
-                  <option value="per_window" ${n.randomScope==='per_window'?'selected':''}>동일 창 내 화풍 일관성 유지</option>
+                <div class="cn-field"><label for="nai-prompt-mode">프롬프트 생성 모드</label><select class="cn-sp-select full" id="nai-prompt-mode">
+                  <option value="aux_convert" ${n.promptMode==='aux_convert'?'selected':''}>보조 모델 변환 (권장 · 태그 자동 번역)</option>
+                  <option value="aux_auto" ${n.promptMode==='aux_auto'?'selected':''}>보조 모델 자율 (응답 분석 후 자동 삽입)</option>
+                  <option value="main_direct" ${n.promptMode==='main_direct'?'selected':''}>메인 모델 직접 (보조 LLM 호출 0)</option>
                 </select></div>
-                ${(n.styleGroups||[]).map(g=>`<div class="cn-nai-item">
-                  <div class="cn-row-between"><strong>🎲 ${esc(g.name)}</strong><button type="button" class="cn-sp-outline-btn danger sm" data-nai-sg-del="${esc(g.id)}">그룹 삭제</button></div>
-                  <div class="cn-row">${allStyles.map(s=>`<label class="cn-chip-check"><input type="checkbox" data-nai-sg-id="${esc(g.id)}" data-nai-sg-style="${esc(s.id)}" ${(g.styleIds||[]).includes(s.id)?'checked':''}> ${esc(s.name)}</label>`).join('')}</div>
-                </div>`).join('')}
-                <div class="cn-sp-row">
-                  <div class="cn-field" style="flex:1"><label for="nai-new-sg-name">새 랜덤 그룹 이름</label><input type="text" class="cn-input" id="nai-new-sg-name" placeholder="예: 실사·방송용 랜덤 풀"></div>
-                  <button type="button" class="cn-sp-outline-btn" id="nai-add-sg-btn" style="align-self:flex-end">+ 그룹 추가</button>
+                <div class="cn-field"><label for="nai-prompt-priority">프롬프트 태그 우선순위</label><select class="cn-sp-select full" id="nai-prompt-priority">
+                  <option value="danbooru_first" ${(n.promptPriority||'danbooru_first')==='danbooru_first'?'selected':''}>Danbooru 우선 + NAI 강조 + 보조 영문 (권장)</option>
+                  <option value="danbooru_only" ${n.promptPriority==='danbooru_only'?'selected':''}>100% Danbooru 영문 태그 전용</option>
+                </select></div>
+                <div class="cn-field"><label for="nai-aux-fail-policy">보조 AI 변환 실패 시 정책</label><select class="cn-sp-select full" id="nai-aux-fail-policy">
+                  <option value="abort" ${(n.auxFailPolicy||'abort')==='abort'?'selected':''}>생성 중단 · 오류 표시 (권장 · 한글 전송 방지)</option>
+                  <option value="fallback_warn" ${n.auxFailPolicy==='fallback_warn'?'selected':''}>경고 후 원문 폴백 전송</option>
+                </select></div>
+                <div class="cn-field"><label for="nai-model">NovelAI 모델</label><select class="cn-sp-select full" id="nai-model">
+                  ${Object.values(typeof NAI_MODEL_SPECS!=='undefined'?NAI_MODEL_SPECS:{}).map(m=>`<option value="${esc(m.key)}" ${n.model===m.key?'selected':''}>${esc(m.label)} (${esc(m.key)})</option>`).join('')}
+                </select></div>
+                <div class="cn-field"><label for="nai-res-tier">해상도 티어</label><select class="cn-sp-select full" id="nai-res-tier">
+                  <option value="opus_free" ${n.resolutionTier==='opus_free'?'selected':''}>Opus 무료 표준 (~1MP, 기본)</option>
+                  <option value="small" ${n.resolutionTier==='small'?'selected':''}>소형 (빠름 · 저용량)</option>
+                  <option value="large" ${n.resolutionTier==='large'?'selected':''}>대형 (고해상도 · Anlas 소모)</option>
+                </select></div>
+                <div class="cn-field"><label for="nai-max-turn">턴당 최대 자동 생성 수 (0=무제한)</label><input type="number" class="cn-input" id="nai-max-turn" min="0" max="20" value="${Number(n.maxPerTurn??4)}"></div>
+                <div class="cn-field"><label for="nai-format">저장 포맷</label><select class="cn-sp-select full" id="nai-format">
+                  <option value="webp" ${n.storageFormat==='webp'?'selected':''}>WebP (권장 · 용량 75% 절감)</option>
+                  <option value="png" ${n.storageFormat==='png'?'selected':''}>PNG 원본 (무손실)</option>
+                </select></div>
+                <div class="cn-field"><label for="nai-webp-q">WebP 품질 (${Math.round((n.webpQuality??0.88)*100)}%)</label><input type="range" id="nai-webp-q" min="0.5" max="1" step="0.02" value="${n.webpQuality??0.88}" style="width:100%"></div>
+                <div class="cn-field"><label for="nai-backend">이미지 저장 백엔드</label><select class="cn-sp-select full" id="nai-backend">
+                  <option value="hybrid" ${n.storageBackend!=='local'?'selected':''}>영구 보관 모듈/Inlay + 로컬 저장소 폴백 (권장)</option>
+                  <option value="local" ${n.storageBackend==='local'?'selected':''}>로컬 저장소 전용 (기기 내 저장)</option>
+                </select></div>
+                <div class="cn-field"><label for="nai-aux-provider">보조 모델 제공자 (7종)</label><select class="cn-sp-select full" id="nai-aux-provider">
+                  ${Object.values(typeof NAI_LLM_PROVIDERS!=='undefined'?NAI_LLM_PROVIDERS:{}).map(p=>`<option value="${esc(p.id)}" ${n.auxProvider===p.id?'selected':''}>${esc(p.label)}</option>`).join('')}
+                </select></div>
+              </div>
+              ${auxMeta&&auxMeta.isExternal?`<div class="cn-nai-item">
+                <div class="cn-grid-2">
+                  <div class="cn-field"><label for="nai-aux-model">보조 모델 이름</label><input type="text" class="cn-input" id="nai-aux-model" value="${esc(n.auxModel||'')}" placeholder="${esc(auxMeta.placeholderModel||auxMeta.defaultModel||'')}"></div>
+                  <div class="cn-field"><label for="nai-aux-key">${esc(auxMeta.keyLabel||'API 키')} ${auth.auxKeys?.[n.auxProvider]?`(저장됨: ${esc(naiMaskToken(auth.auxKeys[n.auxProvider]))})`:'(미등록)'}</label><input type="password" class="cn-input" id="nai-aux-key" placeholder="새 키 입력 시 덮어쓰기 (비워두면 유지)" autocomplete="off"></div>
+                  ${auxMeta.editableEndpoint?`<div class="cn-field"><label for="nai-aux-endpoint">호출 엔드포인트 URL</label><input type="text" class="cn-input" id="nai-aux-endpoint" value="${esc(n.auxEndpoint||'')}" placeholder="https://.../v1/chat/completions"></div>`:''}
+                  ${n.auxProvider==='vertex'?`<div class="cn-field"><label for="nai-aux-project">Vertex 프로젝트 ID</label><input type="text" class="cn-input" id="nai-aux-project" value="${esc(n.auxProject||'')}" placeholder="my-gcp-project"></div><div class="cn-field"><label for="nai-aux-location">Vertex 리전</label><input type="text" class="cn-input" id="nai-aux-location" value="${esc(n.auxLocation||'us-central1')}" placeholder="us-central1"></div>`:''}
                 </div>
-              </div>
-            </details>
-
-            <div class="cn-divider"></div>
-            <div class="cn-field"><label for="nai-default-style">전역 기본 그림체</label><select class="cn-sp-select full" id="nai-default-style">${naiStyleSelectOptions(n.defaultStyleId||'naia_new_one',false)}</select></div>
-            <details class="cn-details">
-              <summary>🗂️ 16개 플랫폼 그룹 일괄 그림체 지정</summary>
-              <div class="cn-details-body"><div class="cn-grid-2">${Object.entries(GROUPS).map(([gk,gm])=>`<div class="cn-field"><label>${esc(gm.title)}</label><select class="cn-sp-select full" data-nai-group-style="${esc(gk)}">${naiStyleSelectOptions(n.groupStyleMap?.[gk]||'',true,'(전역 기본 그림체 사용)')}</select></div>`).join('')}</div></div>
-            </details>
-            <details class="cn-details">
-              <summary>🎯 개별 플랫폼 덮어쓰기 지정</summary>
-              <div class="cn-details-body"><div class="cn-grid-2">${PLATFORM_IDS.filter(id=>PLATFORM_INDEX[id].route).map(id=>`<div class="cn-field"><label>${esc(PLATFORM_INDEX[id].ko)} (${esc(id)})</label><select class="cn-sp-select full" data-nai-plat-style="${esc(id)}">${naiStyleSelectOptions(n.platformStyleMap?.[id]||'',true,'(그룹/전역 상속)')}</select></div>`).join('')}</div></div>
-            </details>
-          </div>
-        </section>
-
-        <section class="cn-sp-section">
-          <h2 class="cn-sp-sec-head">3. 봇 카드별 캐릭터 프롬프트 & V5 레퍼런스</h2>
-          <div class="cn-sp-inset">
-            <div class="cn-row">
-              <button type="button" class="cn-btn primary sm" id="nai-load-cur-bot">현재 열린 봇 불러오기</button>
-              <select class="cn-sp-select" id="nai-bot-select">${botIds.length?botIds.map(bid=>`<option value="${esc(bid)}" ${bid===naiSelectedBotId?'selected':''}>${esc(n.botProfiles[bid]?.botName||bid)}</option>`).join(''):'<option value="">저장된 봇 없음</option>'}</select>
-              ${curBotProf?'<button type="button" class="cn-sp-outline-btn sm" id="nai-add-char-btn">+ 인물 추가</button>':''}
-            </div>
-            <p class="cn-hint">안내: Character Reference 사용 시 NovelAI 정책에 따라 이미지당 추가 Anlas가 소모될 수 있으며, VAR+(skip_cfg_above_sigma)는 자동 해제됩니다.</p>
-            <div id="nai-bot-chars">${curBotProf?(curBotProf.characters||[]).map((ch,ci)=>`<div class="cn-nai-item">
-              <div class="cn-row-between">
-                <strong>${ch.role==='main'?'[메인 봇]':ch.role==='persona'?'[페르소나]':'[추가 인물]'} ${esc(ch.name||'이름 없음')}</strong>
-                <button type="button" class="cn-sp-outline-btn danger sm" data-nai-char-del="${ci}">인물 삭제</button>
-              </div>
-              <div class="cn-grid-3">
-                <div class="cn-field"><label>역할</label><select class="cn-sp-select full" data-nai-ch-f="role" data-nai-ch-i="${ci}"><option value="main" ${ch.role==='main'?'selected':''}>메인 봇</option><option value="extra" ${ch.role==='extra'?'selected':''}>추가 인물</option><option value="persona" ${ch.role==='persona'?'selected':''}>페르소나</option></select></div>
-                <div class="cn-field"><label>이름</label><input type="text" class="cn-input" data-nai-ch-f="name" data-nai-ch-i="${ci}" value="${esc(ch.name||'')}"></div>
-                <div class="cn-field"><label>포함 조건</label><select class="cn-sp-select full" data-nai-ch-f="mode" data-nai-ch-i="${ci}"><option value="auto" ${ch.mode!=='always'?'selected':''}>언급 시 자동</option><option value="always" ${ch.mode==='always'?'selected':''}>항상 포함</option></select></div>
-              </div>
-              <div class="cn-field"><label>별칭 (쉼표로 구분)</label><input type="text" class="cn-input" data-nai-ch-f="aliases" data-nai-ch-i="${ci}" value="${esc((ch.aliases||[]).join(', '))}" placeholder="예: 소연, 소연이, Soyeon"></div>
-              <div class="cn-grid-2">
-                <div class="cn-field"><label>고정 외형 프롬프트 (영문 태그)</label><textarea class="cn-textarea" data-nai-ch-f="prompt" data-nai-ch-i="${ci}">${esc(ch.prompt||'')}</textarea></div>
-                <div class="cn-field"><label>인물 네거티브</label><textarea class="cn-textarea" data-nai-ch-f="negative" data-nai-ch-i="${ci}">${esc(ch.negative||'')}</textarea></div>
-              </div>
+              </div>`:''}
               <div class="cn-divider"></div>
-              <div class="cn-row">
-                <strong style="font-size:12.5px">레퍼런스 이미지 (${(ch.references||[]).length}/4)</strong>
-                <button type="button" class="cn-sp-outline-btn sm" data-nai-ref-avatar="${ci}">봇 아바타 자동 가져오기</button>
-                <label class="cn-sp-outline-btn sm" style="cursor:pointer">📁 이미지 업로드<input type="file" accept="image/*" data-nai-ref-upload="${ci}" hidden></label>
-              </div>
-              ${(ch.references||[]).map((rf,ri)=>`<div class="cn-nai-item" style="flex-direction:row;align-items:flex-start;flex-wrap:wrap">
-                <img class="cn-nai-ref-thumb" src="${esc(rf.dataUri)}" alt="">
-                <div style="flex:1;min-width:200px;display:flex;flex-direction:column;gap:8px">
-                  <div class="cn-grid-2">
-                    <div class="cn-field"><label>레퍼런스 유형</label><select class="cn-sp-select full" data-nai-ref-f="type" data-nai-ch-i="${ci}" data-nai-ref-i="${ri}">
-                      <option value="character&style" ${rf.type==='character&style'?'selected':''}>Character & Style</option>
-                      <option value="character" ${rf.type==='character'?'selected':''}>Character</option>
-                      <option value="style" ${rf.type==='style'?'selected':''}>Style</option>
-                      ${curSpec.crOutfit?`<option value="outfit" ${rf.type==='outfit'?'selected':''}>Outfit (V5 전용)</option>`:''}
-                    </select></div>
-                    <div class="cn-field"><label>Strength (${Number(rf.strength??1).toFixed(2)} / 최대 ${curSpec.crStrengthMax||5})</label><input type="range" min="0" max="${curSpec.crStrengthMax||5}" step="0.05" value="${Number(rf.strength??1)}" data-nai-ref-f="strength" data-nai-ch-i="${ci}" data-nai-ref-i="${ri}" style="width:100%"></div>
-                  </div>
-                  <div class="cn-row-between">
-                    <label class="cn-chip-check"><input type="checkbox" data-nai-ref-f="preferSameOutfit" data-nai-ch-i="${ci}" data-nai-ref-i="${ri}" ${rf.preferSameOutfit?'checked':''}> Prefer same outfit</label>
-                    ${curSpec.crFidelity?`<label class="cn-hint">Fidelity (${Number(rf.fidelity??0.6).toFixed(2)}) <input type="range" min="0" max="1" step="0.05" value="${Number(rf.fidelity??0.6)}" data-nai-ref-f="fidelity" data-nai-ch-i="${ci}" data-nai-ref-i="${ri}"></label>`:''}
-                    <button type="button" class="cn-sp-outline-btn danger sm" data-nai-ref-del="${ci}:${ri}">제거</button>
+              <div class="cn-sp-row-title">다중 NovelAI API 키 (429/401/402 시 자동 라운드로빈 전환 · 설정 외부 격리 저장)</div>
+              <div id="nai-key-list">${keys.length?keys.map((k,idx)=>`<div class="cn-nai-item">
+                <div class="cn-row-between">
+                  <div class="cn-row"><strong>${esc(k.label||('NAI 키 #'+(idx+1)))}</strong> <span class="cn-sp-badge muted">${esc(naiMaskToken(k.token)||'토큰 없음')}</span> ${k.lastError?`<span class="cn-sp-badge bad">${esc(k.lastError.slice(0,48))}</span>`:''}</div>
+                  <div class="cn-row">
+                    <label class="cn-chip-check"><input type="checkbox" data-nai-key-toggle="${esc(k.id)}" ${k.enabled!==false?'checked':''}> 사용</label>
+                    <button type="button" class="cn-sp-outline-btn sm" data-nai-key-test="${esc(k.id)}">연결·Anlas 확인</button>
+                    <button type="button" class="cn-sp-outline-btn danger sm" data-nai-key-del="${esc(k.id)}">삭제</button>
                   </div>
                 </div>
-              </div>`).join('')}
-            </div>`).join(''):'<p class="cn-hint">[현재 열린 봇 불러오기]를 눌러 현재 봇 카드의 캐릭터 프로필을 생성하세요.</p>'}</div>
-          </div>
-        </section>
-
-        <section class="cn-sp-section">
-          <h2 class="cn-sp-sec-head">4. 생성 로그 & 갤러리 뷰어</h2>
-          <div class="cn-sp-inset">
-            <div id="nai-vault-stats" class="cn-status-box">통계 불러오는 중...</div>
-            <div class="cn-lore-toolbar">
-              <input type="search" id="nai-log-search" class="cn-lore-search" placeholder="장면 묘사·그림체·프롬프트·플랫폼·시드 검색">
-              <select id="nai-log-plat" class="cn-sp-select" style="min-width:120px"><option value="">전체 플랫폼</option>${PLATFORM_IDS.map(id=>`<option value="${esc(id)}">${esc(PLATFORM_INDEX[id].ko)}</option>`).join('')}</select>
-              <button type="button" class="cn-sp-outline-btn sm" id="nai-log-refresh">새로고침</button>
-              <button type="button" class="cn-sp-outline-btn sm" id="nai-log-prune">오래된 로그 정리</button>
-              <button type="button" class="cn-sp-outline-btn sm" id="nai-log-export">로그 JSON 내보내기</button>
-              <button type="button" class="cn-sp-outline-btn danger sm" id="nai-log-clear">전체 삭제</button>
+              </div>`).join(''):'<p class="cn-hint">등록된 NovelAI API 키가 없습니다. 아래에서 Persistent API Token(pst-...)을 추가하세요.</p>'}</div>
+              <div class="cn-grid-3" style="align-items:end">
+                <div class="cn-field"><label for="nai-new-key-label">키 라벨</label><input type="text" class="cn-input" id="nai-new-key-label" placeholder="예: 메인 Opus 계정"></div>
+                <div class="cn-field"><label for="nai-new-key-token">NovelAI Persistent Token</label><input type="password" class="cn-input" id="nai-new-key-token" placeholder="pst-..." autocomplete="off"></div>
+                <button type="button" class="cn-btn primary" id="nai-add-key-btn">+ API 키 추가</button>
+              </div>
+              <div id="nai-key-test-status" class="cn-status-box" aria-live="polite"></div>
             </div>
-            <div id="nai-log-list" class="cn-nai-log-grid"></div>
-          </div>
-        </section>
+          </section>
 
-        <section class="cn-sp-section">
-          <h2 class="cn-sp-sec-head">5. UI 제외 네거티브 가드 & 고급 파라미터</h2>
-          <div class="cn-sp-inset">
-            ${settingsToggle('nai-ui-excl','UI 제외 네거티브 자동 병합','이미지 안에 가짜 채팅창·HUD·워터마크·자막이 그려지지 않도록 방지합니다.',n.uiExclusionNegative!==false)}
-            <div class="cn-field"><label for="nai-ui-excl-custom">커스텀 UI 제외 네거티브 (비워두면 기본값 사용)</label><textarea class="cn-textarea" id="nai-ui-excl-custom" placeholder="${esc(typeof NAI_UI_EXCLUSION_NEGATIVE==='string'?NAI_UI_EXCLUSION_NEGATIVE:'')}">${esc(n.uiExclusionCustom||'')}</textarea></div>
-            <div class="cn-grid-3">
-              <div class="cn-field"><label for="nai-p-steps">Steps (1~50)</label><input type="number" class="cn-input" id="nai-p-steps" min="1" max="50" value="${n.params?.steps??24}"></div>
-              <div class="cn-field"><label for="nai-p-cfg">CFG Scale (1~15)</label><input type="number" class="cn-input" id="nai-p-cfg" min="1" max="15" step="0.1" value="${n.params?.cfgScale??4.0}"></div>
-              <div class="cn-field"><label for="nai-p-rescale">CFG Rescale (0~1)</label><input type="number" class="cn-input" id="nai-p-rescale" min="0" max="1" step="0.05" value="${n.params?.cfgRescale??0.5}"></div>
-              <div class="cn-field"><label for="nai-p-sampler">Sampler</label><select class="cn-sp-select full" id="nai-p-sampler">
-                ${['k_euler_ancestral','k_euler','k_dpmpp_2s_ancestral','k_dpmpp_2m_sde','k_dpmpp_sde','ddim_v3'].map(v=>`<option value="${v}" ${(n.params?.sampler||'k_euler_ancestral')===v?'selected':''}>${v}</option>`).join('')}
-              </select></div>
-              <div class="cn-field"><label for="nai-p-sched">Scheduler</label><select class="cn-sp-select full" id="nai-p-sched">
-                ${['karras','native','exponential','polyexponential'].map(v=>`<option value="${v}" ${(n.params?.scheduler||'karras')===v?'selected':''}>${v}</option>`).join('')}
-              </select></div>
-              <div class="cn-field"><label for="nai-max-logs">최대 보관 로그 수</label><input type="number" class="cn-input" id="nai-max-logs" min="20" max="1000" value="${n.maxLogCount??200}"></div>
+          <section class="cn-sp-section">
+            <h2 class="cn-sp-sec-head">2. 그림체 관리 & 플랫폼/그룹 매트릭스</h2>
+            <div class="cn-sp-inset">
+              <div class="cn-row">
+                <button type="button" class="cn-btn primary sm" id="nai-style-new">+ 새 그림체 추가</button>
+                <label class="cn-sp-outline-btn sm" style="cursor:pointer">📥 NAIA .json 불러오기<input type="file" id="nai-naia-import" accept=".json,application/json" hidden></label>
+                <button type="button" class="cn-sp-outline-btn sm" id="nai-style-export">📤 선택 그림체 JSON 내보내기</button>
+              </div>
+              <div class="cn-sp-row">
+                <div class="cn-field" style="flex:1"><label for="nai-style-picker">그림체 목록 (${allStyles.length}종)</label><select class="cn-sp-select full" id="nai-style-picker">${allStyles.map(s=>`<option value="${esc(s.id)}" ${(naiEditingStyleId||allStyles[0]?.id)===s.id?'selected':''}>${s.builtin?'[내장] ':'[사용자] '}${esc(s.name)}</option>`).join('')}</select></div>
+                <div class="cn-row" style="align-self:flex-end">
+                  <button type="button" class="cn-sp-outline-btn sm" id="nai-style-dup">복제</button>
+                  <button type="button" class="cn-sp-outline-btn danger sm" id="nai-style-del" ${!editingStyle||editingStyle.builtin?'disabled':''}>삭제</button>
+                </div>
+              </div>
+              ${editingStyle?`<div class="cn-nai-item">
+                <div class="cn-field"><label for="nai-st-name">그림체 이름 ${editingStyle.builtin?'(내장 프리셋 · 복제 후 편집 가능)':''}</label><input type="text" class="cn-input" id="nai-st-name" value="${esc(editingStyle.name)}" ${editingStyle.builtin?'disabled':''}></div>
+                <div class="cn-field"><label for="nai-st-pos">긍정 화풍 태그 (Positive Style)</label><textarea class="cn-textarea" id="nai-st-pos" ${editingStyle.builtin?'disabled':''}>${esc(editingStyle.positive||'')}</textarea></div>
+                <div class="cn-field"><label for="nai-st-neg">네거티브 태그 (Negative)</label><textarea class="cn-textarea" id="nai-st-neg" ${editingStyle.builtin?'disabled':''}>${esc(editingStyle.negative||'')}</textarea></div>
+                ${!editingStyle.builtin?'<div class="cn-row" style="justify-content:flex-end"><button type="button" class="cn-btn primary sm" id="nai-st-save">그림체 수정 반영</button></div>':''}
+              </div>`:''}
+
+              <details class="cn-details">
+                <summary>🎲 그림체 그룹 (랜덤 풀) 관리 (${(n.styleGroups||[]).length}개)</summary>
+                <div class="cn-details-body">
+                  <div class="cn-field"><label for="nai-random-scope">랜덤 적용 단위</label><select class="cn-sp-select full" id="nai-random-scope">
+                    <option value="per_image" ${n.randomScope!=='per_window'?'selected':''}>매 이미지마다 랜덤 선택</option>
+                    <option value="per_window" ${n.randomScope==='per_window'?'selected':''}>동일 창 내 화풍 일관성 유지</option>
+                  </select></div>
+                  ${(n.styleGroups||[]).map(g=>`<div class="cn-nai-item">
+                    <div class="cn-row-between"><strong>🎲 ${esc(g.name)}</strong><button type="button" class="cn-sp-outline-btn danger sm" data-nai-sg-del="${esc(g.id)}">그룹 삭제</button></div>
+                    <div class="cn-row">${allStyles.map(s=>`<label class="cn-chip-check"><input type="checkbox" data-nai-sg-id="${esc(g.id)}" data-nai-sg-style="${esc(s.id)}" ${(g.styleIds||[]).includes(s.id)?'checked':''}> ${esc(s.name)}</label>`).join('')}</div>
+                  </div>`).join('')}
+                  <div class="cn-sp-row">
+                    <div class="cn-field" style="flex:1"><label for="nai-new-sg-name">새 랜덤 그룹 이름</label><input type="text" class="cn-input" id="nai-new-sg-name" placeholder="예: 실사·방송용 랜덤 풀"></div>
+                    <button type="button" class="cn-sp-outline-btn" id="nai-add-sg-btn" style="align-self:flex-end">+ 그룹 추가</button>
+                  </div>
+                </div>
+              </details>
+
+              <div class="cn-divider"></div>
+              <div class="cn-field"><label for="nai-default-style">전역 기본 그림체</label><select class="cn-sp-select full" id="nai-default-style">${naiStyleSelectOptions(n.defaultStyleId||'naia_new_one',false)}</select></div>
+              <details class="cn-details">
+                <summary>🗂️ 16개 플랫폼 그룹 일괄 그림체 지정</summary>
+                <div class="cn-details-body"><div class="cn-grid-2">${Object.entries(GROUPS).map(([gk,gm])=>`<div class="cn-field"><label>${esc(gm.title)}</label><select class="cn-sp-select full" data-nai-group-style="${esc(gk)}">${naiStyleSelectOptions(n.groupStyleMap?.[gk]||'',true,'(전역 기본 그림체 사용)')}</select></div>`).join('')}</div></div>
+              </details>
+              <details class="cn-details">
+                <summary>🎯 개별 플랫폼 덮어쓰기 지정</summary>
+                <div class="cn-details-body"><div class="cn-grid-2">${PLATFORM_IDS.filter(id=>PLATFORM_INDEX[id].route).map(id=>`<div class="cn-field"><label>${esc(PLATFORM_INDEX[id].ko)} (${esc(id)})</label><select class="cn-sp-select full" data-nai-plat-style="${esc(id)}">${naiStyleSelectOptions(n.platformStyleMap?.[id]||'',true,'(그룹/전역 상속)')}</select></div>`).join('')}</div></div>
+              </details>
             </div>
-            ${settingsToggle('nai-p-varplus','VAR+ (Variety+ / skip_cfg_above_sigma)','V4.5/V4에서 구도 다양성을 높입니다. Character Reference 활성 시 자동 해제됩니다.',n.params?.varPlus!==false)}
-          </div>
-        </section>`;
+          </section>
+
+          <section class="cn-sp-section">
+            <h2 class="cn-sp-sec-head">3. UI 제외 네거티브 가드 & 고급 파라미터</h2>
+            <div class="cn-sp-inset">
+              ${settingsToggle('nai-ui-excl','UI 제외 네거티브 자동 병합','이미지 안에 가짜 채팅창·HUD·워터마크·자막이 그려지지 않도록 방지합니다.',n.uiExclusionNegative!==false)}
+              <div class="cn-field"><label for="nai-ui-excl-custom">커스텀 UI 제외 네거티브 (비워두면 기본값 사용)</label><textarea class="cn-textarea" id="nai-ui-excl-custom" placeholder="${esc(typeof NAI_UI_EXCLUSION_NEGATIVE==='string'?NAI_UI_EXCLUSION_NEGATIVE:'')}">${esc(n.uiExclusionCustom||'')}</textarea></div>
+              <div class="cn-grid-3">
+                <div class="cn-field"><label for="nai-p-steps">Steps (1~50)</label><input type="number" class="cn-input" id="nai-p-steps" min="1" max="50" value="${n.params?.steps??24}"></div>
+                <div class="cn-field"><label for="nai-p-cfg">CFG Scale (1~15)</label><input type="number" class="cn-input" id="nai-p-cfg" min="1" max="15" step="0.1" value="${n.params?.cfgScale??4.0}"></div>
+                <div class="cn-field"><label for="nai-p-rescale">CFG Rescale (0~1)</label><input type="number" class="cn-input" id="nai-p-rescale" min="0" max="1" step="0.05" value="${n.params?.cfgRescale??0.5}"></div>
+                <div class="cn-field"><label for="nai-p-sampler">Sampler</label><select class="cn-sp-select full" id="nai-p-sampler">
+                  ${['k_euler_ancestral','k_euler','k_dpmpp_2s_ancestral','k_dpmpp_2m_sde','k_dpmpp_sde','ddim_v3'].map(v=>`<option value="${v}" ${(n.params?.sampler||'k_euler_ancestral')===v?'selected':''}>${v}</option>`).join('')}
+                </select></div>
+                <div class="cn-field"><label for="nai-p-sched">Scheduler</label><select class="cn-sp-select full" id="nai-p-sched">
+                  ${['karras','native','exponential','polyexponential'].map(v=>`<option value="${v}" ${(n.params?.scheduler||'karras')===v?'selected':''}>${v}</option>`).join('')}
+                </select></div>
+                <div class="cn-field"><label for="nai-max-logs">최대 보관 로그 수</label><input type="number" class="cn-input" id="nai-max-logs" min="20" max="1000" value="${n.maxLogCount??200}"></div>
+              </div>
+              ${settingsToggle('nai-p-varplus','VAR+ (Variety+ / skip_cfg_above_sigma)','V4.5/V4에서 구도 다양성을 높입니다. Character Reference 활성 시 자동 해제됩니다.',n.params?.varPlus!==false)}
+            </div>
+          </section>
+        </div>
+
+        <!-- 서브탭 2: 캐릭터 외형 & 심즈4 의상 슬롯 -->
+        <div data-nai-subpanel="characters" ${naiActiveSubtab==='characters'?'':'hidden'}>
+          <section class="cn-sp-section">
+            <h2 class="cn-sp-sec-head">봇 카드별 캐릭터 외형 · 심즈4 의상 슬롯 · V5 레퍼런스</h2>
+            <div class="cn-sp-inset">
+              <div class="cn-row">
+                <button type="button" class="cn-btn primary sm" id="nai-load-cur-bot">현재 열린 봇 불러오기</button>
+                <select class="cn-sp-select" id="nai-bot-select">${botIds.length?botIds.map(bid=>`<option value="${esc(bid)}" ${bid===naiSelectedBotId?'selected':''}>${esc(n.botProfiles[bid]?.botName||bid)}</option>`).join(''):'<option value="">저장된 봇 없음</option>'}</select>
+                <button type="button" class="cn-sp-outline-btn sm" id="nai-extract-chars-btn">✨ 봇 카드·로어북 AI 외형 자동 추출</button>
+                ${curBotProf?'<button type="button" class="cn-sp-outline-btn sm" id="nai-add-char-btn">+ 인물 추가</button>':''}
+              </div>
+              <div id="nai-extract-status" class="cn-status-box" aria-live="polite"></div>
+              <p class="cn-hint">안내: 성별·체형·고정 외형·의상 슬롯을 등록하면 보조 AI가 상황에 맞는 의상을 자동 선택해 NovelAI V4.5/V5 캐릭터 캡션으로 조합합니다. Character Reference 사용 시 추가 Anlas가 소모될 수 있습니다.</p>
+              <div id="nai-bot-chars">${curBotProf?(curBotProf.characters||[]).map(renderCharCard).join(''):'<p class="cn-hint">[현재 열린 봇 불러오기] 또는 [✨ 봇 카드·로어북 AI 외형 자동 추출]을 눌러 현재 봇의 캐릭터 프로필을 생성하세요.</p>'}</div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 서브탭 3: 3단 삽화 이미지 스튜디오 (지연 로딩) -->
+        <div data-nai-subpanel="gallery" ${naiActiveSubtab==='gallery'?'':'hidden'}>
+          <div id="nai-gallery-studio"></div>
+        </div>`;
 
       bindNaiTabEvents();
       updateNaiLoreBadgeDom();
-      renderNaiLogsView();
+      if(naiActiveSubtab==='gallery')renderNaiGalleryStudio();
     }
 
     function bindNaiTabEvents(){
       const n=draft.nai;
       const touch=()=>{updateStatus();refreshPendingBar();updateNaiLoreBadgeDom();};
       const bindVal=(id,fn)=>{const el=$(id);if(el)el.onchange=()=>{fn(el);touch();};};
+
+      root.querySelectorAll('[data-nai-subtab]').forEach(btn=>btn.onclick=()=>{
+        const next=btn.dataset.naiSubtab||'settings';
+        naiActiveSubtab=next;
+        root.querySelectorAll('[data-nai-subtab]').forEach(b=>{
+          const on=b.dataset.naiSubtab===next;
+          b.classList.toggle('active',on);
+          b.setAttribute('aria-selected',on?'true':'false');
+        });
+        root.querySelectorAll('[data-nai-subpanel]').forEach(p=>{
+          p.hidden=p.dataset.naiSubpanel!==next;
+        });
+        if(next==='gallery')renderNaiGalleryStudio();
+      });
+
       bindVal('nai-enabled',el=>{n.enabled=!!el.checked;renderNaiTab();});
       bindVal('nai-auto-legacy',el=>{n.autoUpgradeLegacyTags=!!el.checked;});
       bindVal('nai-prompt-mode',el=>{n.promptMode=el.value;});
+      bindVal('nai-prompt-priority',el=>{n.promptPriority=el.value;});
+      bindVal('nai-aux-fail-policy',el=>{n.auxFailPolicy=el.value;});
       if($('nai-lore-sync-now'))$('nai-lore-sync-now').onclick=async()=>{
         const btn=$('nai-lore-sync-now');btn.disabled=true;
         try{
@@ -1167,20 +1446,16 @@
           }
           if(host.kind==='pocketrisu'&&!pocketLoreSessionConsent){
             if(!window.confirm('PocketRisu에 창냄 로어북(#328~#330 NAI 지시 포함)을 설치/동기화할까요?'))return;
-            pocketLoreSessionConsent=true;
+            await savePocketDbConsent(true);
           }
           if(refreshPendingBar().count>0){
             await commitDraftChanges({quiet:true});
           }
-          const cur=await naiInspectLoreSyncStatus();
-          if(!cur.installed||!cur.hasNaiEntries||compareVersions(cur.version,CNUI_LORE_VERSION)<0){
-            const up=await installOrUpgradeLoreModule({userConfirmed:true});
-            if($('lorestatus'))$('lorestatus').textContent=up.message;
-          }
-          await queueLoreSync();
+          await queueLoreSync({reason:'install'});
           if($('lorestatus'))$('lorestatus').textContent=loreSyncState;
           updateStatus();
           await refreshNaiLoreStatus();
+          await refreshSplitLoreStatus();
           if($('adv-lore-viewer')?.open)await renderLoreViewer();
           msg(naiLoreDiag?.synced?'로어북 NAI 지시(#328~#330) 동기화를 완료했습니다.':(naiLoreDiag?.summaryText||loreSyncState));
         }catch(err){
@@ -1316,15 +1591,90 @@
           if(!ch){msg('현재 열려 있는 봇이 없습니다.');return;}
           const bid=botIdentity(ch);if(!bid){msg('봇 ID를 확인할 수 없습니다.');return;}
           if(!n.botProfiles[bid]){
-            n.botProfiles[bid]={botName:String(ch.name||bid),characters:[{id:'main_'+Date.now().toString(36),role:'main',name:String(ch.name||'메인 캐릭터'),aliases:[],prompt:'',negative:'',mode:'auto',references:[]}]};
+            n.botProfiles[bid]={botName:String(ch.name||bid),characters:[safeNormalizeNaiChar({id:'main_'+Date.now().toString(36),role:'main',name:String(ch.name||'메인 캐릭터'),aliases:[],mode:'default_selfie'})]};
             touch();
           }
           naiSelectedBotId=bid;renderNaiTab();msg(`현재 봇(${ch.name||bid}) 프로필을 불러왔습니다.`);
         }catch(err){msg('봇 불러오기 실패: '+(err?.message||err));}
       };
+      if($('nai-extract-chars-btn'))$('nai-extract-chars-btn').onclick=async()=>{
+        const btn=$('nai-extract-chars-btn');
+        const statusBox=$('nai-extract-status');
+        if(typeof naiExtractBotCharactersWithAuxLlm!=='function'){
+          msg('AI 외형 추출 모듈을 찾을 수 없습니다.');
+          return;
+        }
+        btn.disabled=true;
+        if(statusBox)statusBox.textContent='현재 봇 카드와 로어북에서 보조 AI로 캐릭터 외형·의상 태그를 추출하는 중입니다...';
+        try{
+          const curChar=typeof API.getCharacter==='function'?await API.getCharacter():null;
+          if(!curChar){
+            const errMsg='현재 열려 있는 봇이 없습니다. 봇 채팅방을 연 뒤 다시 시도해 주세요.';
+            if(statusBox)statusBox.textContent=errMsg;
+            msg(errMsg);
+            return;
+          }
+          const bid=botIdentity(curChar);
+          if(!bid)throw new Error('봇 ID를 확인할 수 없습니다.');
+          const res=await naiExtractBotCharactersWithAuxLlm(curChar,{naiConfig:n,auth:naiAuthDraft});
+          if(!res||!res.ok||!Array.isArray(res.characters)||!res.characters.length){
+            const errMsg='AI 외형 추출 실패: '+(res?.error||'추출된 캐릭터가 없습니다.');
+            if(statusBox)statusBox.textContent=errMsg;
+            msg(errMsg);
+            return;
+          }
+          if(!n.botProfiles[bid]){
+            n.botProfiles[bid]={botName:String(curChar.name||bid),characters:[]};
+          }
+          const prof=n.botProfiles[bid];
+          if(!Array.isArray(prof.characters))prof.characters=[];
+          let added=0,updated=0;
+          for(const rawExt of res.characters){
+            const ext=safeNormalizeNaiChar(rawExt);
+            const normName=ext.name.trim().toLowerCase();
+            const existingIdx=normName?prof.characters.findIndex(c=>String(c.name||'').trim().toLowerCase()===normName):-1;
+            if(existingIdx>=0){
+              const prev=safeNormalizeNaiChar(prof.characters[existingIdx]);
+              const mergedOutfits={...prev.outfits};
+              for(const [sk,sv] of Object.entries(ext.outfits||{})){
+                if(sv&&String(sv.tags||'').trim()){
+                  mergedOutfits[sk]={...(mergedOutfits[sk]||{}),...sv};
+                }
+              }
+              prof.characters[existingIdx]=safeNormalizeNaiChar({
+                ...prev,
+                role:ext.role||prev.role,
+                aliases:[...new Set([...(prev.aliases||[]),...(ext.aliases||[])])],
+                bodyTags:ext.bodyTags||prev.bodyTags,
+                appearanceTags:ext.appearanceTags||prev.appearanceTags,
+                accessoryTags:ext.accessoryTags||prev.accessoryTags,
+                negative:ext.negative||prev.negative,
+                outfits:mergedOutfits,
+                references:prev.references
+              });
+              updated++;
+            }else{
+              prof.characters.push(ext);
+              added++;
+            }
+          }
+          naiSelectedBotId=bid;
+          touch();
+          renderNaiTab();
+          const okMsg=`AI 외형 추출 완료 (${curChar.name||bid}): 신규 ${added}명 추가 · 기존 ${updated}명 갱신. [변경 적용]을 눌러 저장하세요.`;
+          if($('nai-extract-status'))$('nai-extract-status').textContent=okMsg;
+          msg(okMsg);
+        }catch(err){
+          const errMsg='AI 외형 추출 오류: '+(err?.message||String(err));
+          if($('nai-extract-status'))$('nai-extract-status').textContent=errMsg;
+          msg(errMsg);
+        }finally{
+          if($('nai-extract-chars-btn'))$('nai-extract-chars-btn').disabled=false;
+        }
+      };
       if($('nai-add-char-btn'))$('nai-add-char-btn').onclick=()=>{
         const prof=n.botProfiles?.[naiSelectedBotId];if(!prof)return;
-        prof.characters.push({id:'ch_'+Date.now().toString(36),role:'extra',name:'새 인물',aliases:[],prompt:'',negative:'',mode:'auto',references:[]});
+        prof.characters.push(safeNormalizeNaiChar({id:'ch_'+Date.now().toString(36),role:'extra',name:'새 인물',mode:'auto'}));
         touch();renderNaiTab();
       };
       root.querySelectorAll('[data-nai-char-del]').forEach(el=>el.onclick=()=>{
@@ -1337,8 +1687,81 @@
         const f=el.dataset.naiChF;
         if(f==='aliases')ch.aliases=el.value.split(/[,，]/).map(s=>s.trim()).filter(Boolean);
         else ch[f]=el.value;
+        if(f==='bodyTags'){
+          const card=el.closest('[data-nai-char-card]');
+          if(card)card.querySelectorAll('[data-nai-body-chip]').forEach(chip=>{
+            chip.classList.toggle('active',hasCommaTag(ch.bodyTags,chip.dataset.naiBodyTag));
+          });
+        }
         touch();
       });
+      root.querySelectorAll('[data-nai-body-chip]').forEach(chip=>chip.onclick=()=>{
+        const ci=Number(chip.dataset.naiBodyChip);
+        const tag=chip.dataset.naiBodyTag;
+        const prof=n.botProfiles?.[naiSelectedBotId];const ch=prof?.characters?.[ci];
+        if(!ch||!tag)return;
+        ch.bodyTags=toggleCommaTag(ch.bodyTags,tag);
+        chip.classList.toggle('active',hasCommaTag(ch.bodyTags,tag));
+        const ta=root.querySelector(`[data-nai-ch-f="bodyTags"][data-nai-ch-i="${ci}"]`);
+        if(ta)ta.value=ch.bodyTags;
+        touch();
+      });
+      root.querySelectorAll('[data-nai-outfit-del]').forEach(btn=>btn.onclick=ev=>{
+        ev.stopPropagation();
+        const [ciStr,slotId]=String(btn.dataset.naiOutfitDel||'').split(':');
+        const prof=n.botProfiles?.[naiSelectedBotId];const ch=prof?.characters?.[Number(ciStr)];
+        if(!ch||!ch.outfits?.[slotId]||!ch.outfits[slotId].custom)return;
+        delete ch.outfits[slotId];
+        if(ch.activeOutfitSlot===slotId)ch.activeOutfitSlot='everyday';
+        if(naiCharEditingSlot[ch.id]===slotId)naiCharEditingSlot[ch.id]=ch.activeOutfitSlot;
+        touch();renderNaiTab();
+      });
+      root.querySelectorAll('[data-nai-outfit-sel]').forEach(btn=>btn.onclick=()=>{
+        const [ciStr,slotId]=String(btn.dataset.naiOutfitSel||'').split(':');
+        const prof=n.botProfiles?.[naiSelectedBotId];const ch=prof?.characters?.[Number(ciStr)];
+        if(!ch||!ch.outfits?.[slotId])return;
+        naiCharEditingSlot[ch.id]=slotId;
+        renderNaiTab();
+      });
+      root.querySelectorAll('[data-nai-outfit-set-default]').forEach(btn=>btn.onclick=()=>{
+        const [ciStr,slotId]=String(btn.dataset.naiOutfitSetDefault||'').split(':');
+        const prof=n.botProfiles?.[naiSelectedBotId];const ch=prof?.characters?.[Number(ciStr)];
+        if(!ch||!ch.outfits?.[slotId])return;
+        ch.activeOutfitSlot=slotId;
+        touch();renderNaiTab();
+        msg(`"${ch.outfits[slotId].label||slotId}"을(를) 기본 의상으로 설정했습니다.`);
+      });
+      root.querySelectorAll('[data-nai-outfit-tags]').forEach(ta=>ta.onchange=()=>{
+        const [ciStr,slotId]=String(ta.dataset.naiOutfitTags||'').split(':');
+        const prof=n.botProfiles?.[naiSelectedBotId];const ch=prof?.characters?.[Number(ciStr)];
+        if(!ch||!ch.outfits?.[slotId])return;
+        ch.outfits[slotId].tags=ta.value.trim();
+        touch();
+        const pill=root.querySelector(`[data-nai-outfit-sel="${ciStr}:${slotId}"]`);
+        if(pill){
+          const hasDot=pill.querySelector('.cn-outfit-dot');
+          const filled=ch.outfits[slotId].tags.length>0;
+          if(filled&&!hasDot){
+            const dot=document.createElement('span');dot.className='cn-outfit-dot';dot.setAttribute('aria-hidden','true');
+            pill.insertBefore(dot,pill.firstChild);
+          }else if(!filled&&hasDot){
+            hasDot.remove();
+          }
+        }
+      });
+      root.querySelectorAll('[data-nai-outfit-add]').forEach(btn=>btn.onclick=()=>{
+        const ci=Number(btn.dataset.naiOutfitAdd);
+        const prof=n.botProfiles?.[naiSelectedBotId];const ch=prof?.characters?.[ci];
+        const inp=root.querySelector(`[data-nai-outfit-new-label="${ci}"]`);
+        const label=String(inp?.value||'').trim().slice(0,40);
+        if(!ch||!label){msg('추가할 의상 슬롯 이름을 입력해 주세요.');return;}
+        const id='custom_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,5);
+        if(!ch.outfits)ch.outfits={};
+        ch.outfits[id]={id,label,tags:'',custom:true};
+        naiCharEditingSlot[ch.id]=id;
+        touch();renderNaiTab();
+      });
+
       root.querySelectorAll('[data-nai-ref-avatar]').forEach(el=>el.onclick=async()=>{
         const prof=n.botProfiles?.[naiSelectedBotId];const ch=prof?.characters?.[Number(el.dataset.naiRefAvatar)];
         if(!ch)return;
@@ -1390,23 +1813,6 @@
         if(prof?.characters?.[ci]?.references){prof.characters[ci].references.splice(ri,1);touch();renderNaiTab();}
       });
 
-      if($('nai-log-search'))$('nai-log-search').oninput=renderNaiLogsView;
-      if($('nai-log-plat'))$('nai-log-plat').onchange=renderNaiLogsView;
-      if($('nai-log-refresh'))$('nai-log-refresh').onclick=renderNaiLogsView;
-      if($('nai-log-prune'))$('nai-log-prune').onclick=async()=>{
-        await naiPruneVault(n.maxLogCount||200);await renderNaiLogsView();msg('오래된 로그를 정리했습니다.');
-      };
-      if($('nai-log-export'))$('nai-log-export').onclick=()=>{
-        const json=typeof naiExportLogsJson==='function'?naiExportLogsJson():'[]';
-        const blob=new Blob([json],{type:'application/json'});const url=URL.createObjectURL(blob);
-        const a=document.createElement('a');a.href=url;a.download='cnui_nai_logs.json';document.body.appendChild(a);a.click();a.remove();
-        setTimeout(()=>URL.revokeObjectURL(url),3000);
-      };
-      if($('nai-log-clear'))$('nai-log-clear').onclick=async()=>{
-        if(!window.confirm('생성된 NovelAI 로그와 로컬 이미지 캐시를 모두 삭제할까요?'))return;
-        await naiClearLogs();await renderNaiLogsView();msg('모든 생성 로그를 삭제했습니다.');
-      };
-
       bindVal('nai-ui-excl',el=>{n.uiExclusionNegative=!!el.checked;});
       bindVal('nai-ui-excl-custom',el=>{n.uiExclusionCustom=el.value.trim().slice(0,800);});
       bindVal('nai-p-steps',el=>{n.params.steps=Math.min(50,Math.max(1,Math.round(Number(el.value)||24)));});
@@ -1418,54 +1824,281 @@
       bindVal('nai-p-varplus',el=>{n.params.varPlus=!!el.checked;});
     }
 
-    async function renderNaiLogsView(){
-      const statsBox=$('nai-vault-stats'),listEl=$('nai-log-list');
-      if(!statsBox||!listEl)return;
+    async function renderNaiGalleryStudio(){
+      const studio=$('nai-gallery-studio');
+      if(!studio)return;
       try{
-        const st=typeof naiGetVaultStats==='function'?naiGetVaultStats():{count:0,totalBytes:0};
+        if(typeof naiInitVault==='function')await naiInitVault();
+        const allLogs=typeof naiListLogs==='function'?naiListLogs():[];
+        const st=typeof naiGetVaultStats==='function'?naiGetVaultStats():{inlayCount:0,moduleCount:0,localCount:0,logCount:allLogs.length,totalBytes:0};
+        const tabCnt=$('nai-gallery-tab-count');
+        if(tabCnt)tabCnt.textContent=String(st.logCount??allLogs.length);
         const mb=(Number(st.totalBytes||0)/1048576).toFixed(2);
-        statsBox.textContent=`저장된 삽화: ${st.count||0}장 · 총 용량: ${mb} MB · 메모리 LRU 캐시 활성`;
-        const q=String($('nai-log-search')?.value||'').trim();
-        const plat=String($('nai-log-plat')?.value||'').trim();
-        const logs=typeof naiListLogs==='function'?naiListLogs({search:q,platform:plat}):[];
-        if(!logs.length){listEl.innerHTML='<p class="cn-hint">조건에 맞는 생성 로그가 없습니다.</p>';return;}
         const styleNameMap=new Map([...(Array.isArray(NAI_BUILTIN_STYLES)?NAI_BUILTIN_STYLES:[]),...(Array.isArray(draft.nai?.customStyles)?draft.nai.customStyles:[])].map(s=>[s.id,s.name]));
-        listEl.innerHTML=logs.slice(0,60).map(l=>{
-          const resolvedStyle=l.styleName||styleNameMap.get(l.styleId)||l.styleId||'기본';
-          const descText=typeof l.desc==='string'?l.desc.trim():'';
-          return `<div class="cn-nai-log-card" data-log-id="${esc(l.id)}">
-          <div class="cn-nai-log-thumb" data-log-thumb="${esc(l.slotKey)}"><span class="cn-hint">미리보기 로딩...</span></div>
-          <div class="cn-nai-log-body">
-            <div><b>${esc(l.platform||'general')}</b> · ${esc(l.modelKey||'')} · ${l.width||0}×${l.height||0} · ${esc((l.format||'webp').toUpperCase())} (${Math.round((l.byteLength||0)/1024)}KB)</div>
-            <div>그림체: <b>${esc(resolvedStyle)}</b> · 시드: <b>${esc(l.seed||'-')}</b></div>
-            ${descText?`<div style="font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(descText)}">장면: ${esc(descText.slice(0,85))}</div>`:''}
-            <div class="cn-hint" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(l.prompt||'')}">${esc((l.prompt||'').slice(0,90))}</div>
-            <div class="cn-row" style="margin-top:auto;padding-top:4px">
-              <button type="button" class="cn-sp-outline-btn sm" data-log-dl="${esc(l.slotKey)}">다운로드</button>
-              <button type="button" class="cn-sp-outline-btn sm" data-log-regen="${esc(l.id)}">재생성</button>
-              <button type="button" class="cn-sp-outline-btn danger sm" data-log-del="${esc(l.id)}">삭제</button>
+
+        const catCounts={all:allLogs.length,standalone:0,broadcast:0,community:0,sns:0,messenger:0,shortform:0,other:0};
+        const subPlatCounts=new Map();
+        for(const l of allLogs){
+          const c=classifyNaiGalleryPlatform(l.platform);
+          catCounts[c]=(catCounts[c]||0)+1;
+          if(naiGalState.cat==='all'||naiGalState.cat===c){
+            const pk=String(l.platform||'').trim()||'standalone';
+            subPlatCounts.set(pk,(subPlatCounts.get(pk)||0)+1);
+          }
+        }
+        if(naiGalState.platform&&!subPlatCounts.has(naiGalState.platform)){
+          naiGalState.platform='';
+        }
+
+        const baseFiltered=typeof naiListLogs==='function'
+          ?naiListLogs({search:naiGalState.search,favoriteOnly:naiGalState.favOnly})
+          :allLogs;
+        let filtered=baseFiltered.filter(l=>{
+          const c=classifyNaiGalleryPlatform(l.platform);
+          if(naiGalState.cat!=='all'&&c!==naiGalState.cat)return false;
+          if(naiGalState.platform){
+            const pk=String(l.platform||'').trim()||'standalone';
+            if(pk!==naiGalState.platform)return false;
+          }
+          return true;
+        });
+        if(naiGalState.sort==='oldest'){
+          filtered=filtered.slice().sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0));
+        }else{
+          filtered=filtered.slice().sort((a,b)=>(Number(b.ts)||0)-(Number(a.ts)||0));
+        }
+
+        if(!filtered.some(l=>l.id===naiGalState.selectedId)){
+          naiGalState.selectedId=filtered[0]?.id||'';
+        }
+        const subPlatEntries=[...subPlatCounts.entries()].sort((a,b)=>b[1]-a[1]);
+        const visibleLogs=filtered.slice(0,naiGalState.pageSize);
+        const remainingCount=Math.max(0,filtered.length-visibleLogs.length);
+
+        studio.innerHTML=`
+          <!-- Pane 1: 서비스·종류 필터 + 보조 툴바 -->
+          <div class="cn-gal-pane" style="margin-bottom:14px">
+            <div class="cn-gal-cats" role="tablist" aria-label="삽화 카테고리 필터">
+              ${NAI_GALLERY_CATEGORIES.map(c=>`<button type="button" class="cn-gal-pill ${naiGalState.cat===c.id?'active':''}" data-gal-cat="${c.id}">${esc(c.label)} <small>${catCounts[c.id]||0}</small></button>`).join('')}
+            </div>
+            ${subPlatEntries.length>1?`<div class="cn-gal-subplats" aria-label="세부 서비스 필터">
+              <button type="button" class="cn-gal-pill ${!naiGalState.platform?'active':''}" data-gal-plat="">세부 전체 <small>${naiGalState.cat==='all'?allLogs.length:(catCounts[naiGalState.cat]||0)}</small></button>
+              ${subPlatEntries.map(([pk,cnt])=>`<button type="button" class="cn-gal-pill ${naiGalState.platform===pk?'active':''}" data-gal-plat="${esc(pk)}">${esc(naiGalleryPlatformLabel(pk))} <small>${cnt}</small></button>`).join('')}
+            </div>`:''}
+            <div class="cn-lore-toolbar">
+              <input type="search" id="nai-gal-search" class="cn-lore-search" value="${esc(naiGalState.search)}" placeholder="장면 묘사·그림체·프롬프트·시드 검색">
+              <button type="button" class="cn-sp-outline-btn sm" id="nai-gal-fav-only" aria-pressed="${naiGalState.favOnly?'true':'false'}">${naiGalState.favOnly?'★ 즐겨찾기만':'☆ 즐겨찾기만'}</button>
+              <select id="nai-gal-sort" class="cn-sp-select" style="min-width:108px">
+                <option value="newest" ${naiGalState.sort!=='oldest'?'selected':''}>최신순</option>
+                <option value="oldest" ${naiGalState.sort==='oldest'?'selected':''}>오래된순</option>
+              </select>
+            </div>
+            <div class="cn-row-between">
+              <span class="cn-gal-chip">인레이 ${st.inlayCount||0} · 모듈 ${st.moduleCount||0} · 로컬 ${st.localCount||0} · ${mb} MB</span>
+              <div class="cn-row">
+                <button type="button" class="cn-sp-outline-btn sm" id="nai-gal-refresh">새로고침</button>
+                <button type="button" class="cn-sp-outline-btn sm" id="nai-gal-prune">정리</button>
+                <button type="button" class="cn-sp-outline-btn sm" id="nai-gal-export">JSON 내보내기</button>
+                <button type="button" class="cn-sp-outline-btn danger sm" id="nai-gal-clear">전체 삭제</button>
+              </div>
             </div>
           </div>
-        </div>`;}).join('');
-        listEl.querySelectorAll('[data-log-thumb]').forEach(async holder=>{
-          const item=typeof naiLoadSlotImage==='function'?await naiLoadSlotImage(holder.dataset.logThumb):null;
-          if(item&&item.dataUri)holder.innerHTML=`<img src="${esc(item.dataUri)}" alt="">`;
-          else holder.innerHTML='<span class="cn-hint">이미지 없음</span>';
+
+          <!-- Pane 2: 대형 프리뷰 스테이지 -->
+          <div id="nai-gal-preview-host" style="margin-bottom:14px"></div>
+
+          <!-- Pane 3: 서비스 필터된 썸네일 그리드 -->
+          <div class="cn-gal-pane">
+            <div class="cn-row-between">
+              <strong style="font-size:13.5px">삽화 목록 (${filtered.length}장)</strong>
+              <span class="cn-hint">카드를 클릭하면 상단 프리뷰가 즉시 전환됩니다.</span>
+            </div>
+            ${visibleLogs.length?`<div class="cn-gal-grid" id="nai-gal-grid">${visibleLogs.map(l=>`<button type="button" class="cn-gal-card ${l.id===naiGalState.selectedId?'active':''}" data-gal-select="${esc(l.id)}">
+              <div class="cn-gal-thumb" data-gal-thumb="${esc(l.slotKey)}"><span class="cn-hint" style="font-size:11px">로딩...</span>${l.favorite?'<span class="cn-gal-fav-star">★</span>':''}</div>
+              <div class="cn-gal-card-foot">
+                <span class="cn-gal-card-plat">${esc(naiGalleryPlatformLabel(l.platform))}</span>
+                <span class="cn-gal-card-desc">${esc((l.desc||l.prompt||'설명 없음').slice(0,48))}</span>
+              </div>
+            </button>`).join('')}</div>`:'<p class="cn-hint">조건에 맞는 생성 삽화가 없습니다.</p>'}
+            ${remainingCount>0?`<div class="cn-row" style="justify-content:center;margin-top:6px"><button type="button" class="cn-sp-outline-btn sm" id="nai-gal-more">더 보기 (남은 ${remainingCount}장)</button></div>`:''}
+          </div>`;
+
+        const renderPreviewStage=async(targetId)=>{
+          const host=$('nai-gal-preview-host');
+          if(!host)return;
+          const idx=filtered.findIndex(l=>l.id===targetId);
+          const cur=idx>=0?filtered[idx]:filtered[0];
+          if(!cur){
+            host.innerHTML='<div class="cn-gal-pane"><p class="cn-hint" style="text-align:center;padding:18px 0">선택할 삽화가 없습니다.</p></div>';
+            return;
+          }
+          naiGalState.selectedId=cur.id;
+          const seq=++naiGalPreviewSeq;
+          const resolvedStyle=cur.styleName||styleNameMap.get(cur.styleId)||cur.styleId||'기본';
+          const auxLbl=naiAuxStatusLabel(cur.auxStatus);
+          const hasPrev=idx>0;
+          const hasNext=idx>=0&&idx<filtered.length-1;
+
+          host.innerHTML=`<div class="cn-gal-stage">
+            <div class="cn-gal-stage-view" id="nai-gal-stage-view">
+              <button type="button" class="cn-gal-nav-btn prev" id="nai-gal-prev" aria-label="이전 이미지" ${hasPrev?'':'disabled'}>‹</button>
+              <div id="nai-gal-stage-img"><span class="cn-hint">이미지 불러오는 중...</span></div>
+              <button type="button" class="cn-gal-nav-btn next" id="nai-gal-next" aria-label="다음 이미지" ${hasNext?'':'disabled'}>›</button>
+              <span class="cn-gal-stage-counter">${idx+1} / ${filtered.length}</span>
+            </div>
+            <div class="cn-gal-stage-info">
+              <div class="cn-gal-meta-chips">
+                <span class="cn-gal-chip accent">${esc(naiGalleryPlatformLabel(cur.platform))}</span>
+                <span class="cn-gal-chip">그림체: ${esc(resolvedStyle)}</span>
+                <span class="cn-gal-chip">${esc(cur.modelKey||'-')}</span>
+                <span class="cn-gal-chip">${cur.width||0}×${cur.height||0}</span>
+                <span class="cn-gal-chip">시드: ${esc(cur.seed||'-')}</span>
+                <span class="cn-gal-chip">${esc(naiBackendBadgeLabel(cur))}</span>
+                ${auxLbl?`<span class="cn-gal-chip ${cur.auxStatus==='fallback'?'warn':''}">${esc(auxLbl)}</span>`:''}
+                <span class="cn-gal-chip">${esc(formatNaiLogTs(cur.ts))}</span>
+              </div>
+              ${cur.desc?`<div style="font-size:13px;font-weight:600;color:var(--cn-text)">${esc(cur.desc)}</div>`:''}
+              <details class="cn-details" style="padding:8px 12px">
+                <summary style="min-height:30px;font-size:12.5px">최종 Danbooru 프롬프트 &amp; 네거티브 보기</summary>
+                <div class="cn-details-body" style="padding-top:8px;gap:8px">
+                  <div class="cn-field"><label style="font-size:12px">Positive Prompt</label><pre class="cn-log-box" style="max-height:130px">${esc(cur.prompt||'(없음)')}</pre></div>
+                  <div class="cn-field"><label style="font-size:12px">Negative Prompt</label><pre class="cn-log-box" style="max-height:100px">${esc(cur.negative||'(없음)')}</pre></div>
+                </div>
+              </details>
+              <div class="cn-gal-actions">
+                <button type="button" class="cn-sp-outline-btn sm" id="nai-gal-act-fav" aria-pressed="${cur.favorite?'true':'false'}">${cur.favorite?'★ 즐겨찾기 해제':'☆ 즐겨찾기'}</button>
+                <button type="button" class="cn-sp-outline-btn sm" id="nai-gal-act-copy">📋 프롬프트 복사</button>
+                <button type="button" class="cn-sp-outline-btn sm" id="nai-gal-act-regen-new">🎲 새 시드 재생성</button>
+                <button type="button" class="cn-sp-outline-btn sm" id="nai-gal-act-regen-same">♻ 같은 시드 재생성</button>
+                <button type="button" class="cn-sp-outline-btn sm" id="nai-gal-act-dl">💾 다운로드</button>
+                <button type="button" class="cn-sp-outline-btn danger sm" id="nai-gal-act-del">🗑 삭제</button>
+              </div>
+            </div>
+          </div>`;
+
+          if($('nai-gal-prev'))$('nai-gal-prev').onclick=()=>{
+            if(idx>0)selectCard(filtered[idx-1].id);
+          };
+          if($('nai-gal-next'))$('nai-gal-next').onclick=()=>{
+            if(idx<filtered.length-1)selectCard(filtered[idx+1].id);
+          };
+          if($('nai-gal-act-fav'))$('nai-gal-act-fav').onclick=async()=>{
+            if(typeof naiToggleFavorite!=='function')return;
+            const nextFav=await naiToggleFavorite(cur.id);
+            msg(nextFav?'즐겨찾기에 추가했습니다.':'즐겨찾기를 해제했습니다.');
+            await renderNaiGalleryStudio();
+          };
+          if($('nai-gal-act-copy'))$('nai-gal-act-copy').onclick=async()=>{
+            const txt=cur.negative?`${cur.prompt||''}\n\n[Negative]\n${cur.negative}`:(cur.prompt||'');
+            const ok=await cnuiCopyTextReliable(txt);
+            msg(ok?'프롬프트를 클립보드에 복사했습니다.':'복사가 제한된 환경입니다. 프롬프트 펼치기에서 직접 선택해 복사해 주세요.');
+          };
+          if($('nai-gal-act-regen-new'))$('nai-gal-act-regen-new').onclick=async()=>{
+            if(!cnuiNaiRuntimeEnabled()){msg('NovelAI 기능과 API 키를 먼저 활성화·적용하세요.');return;}
+            await naiRegenerateLogById(cur.id,{keepSeed:false});
+            msg('새 시드로 재생성 작업을 대기열에 추가했습니다.');
+          };
+          if($('nai-gal-act-regen-same'))$('nai-gal-act-regen-same').onclick=async()=>{
+            if(!cnuiNaiRuntimeEnabled()){msg('NovelAI 기능과 API 키를 먼저 활성화·적용하세요.');return;}
+            await naiRegenerateLogById(cur.id,{keepSeed:true});
+            msg('같은 시드로 재생성 작업을 대기열에 추가했습니다.');
+          };
+          if($('nai-gal-act-dl'))$('nai-gal-act-dl').onclick=async()=>{
+            const item=typeof naiLoadSlotImage==='function'?await naiLoadSlotImage(cur.slotKey):null;
+            if(!item||!item.dataUri){msg('다운로드할 이미지가 없습니다.');return;}
+            const a=document.createElement('a');a.href=item.dataUri;a.download=`${cur.slotKey}.${item.format||cur.format||'webp'}`;
+            document.body.appendChild(a);a.click();a.remove();
+          };
+          if($('nai-gal-act-del'))$('nai-gal-act-del').onclick=async()=>{
+            await naiDeleteLog(cur.id);
+            msg('삽화 로그를 삭제했습니다.');
+            await renderNaiGalleryStudio();
+          };
+
+          const item=typeof naiLoadSlotImage==='function'?await naiLoadSlotImage(cur.slotKey):null;
+          if(seq!==naiGalPreviewSeq)return;
+          const imgBox=$('nai-gal-stage-img');
+          if(!imgBox)return;
+          if(item&&item.dataUri){
+            imgBox.innerHTML=`<img src="${esc(item.dataUri)}" alt="${esc(cur.desc||'생성 삽화')}">`;
+          }else{
+            imgBox.innerHTML='<span class="cn-hint">저장된 이미지 데이터를 찾을 수 없습니다.</span>';
+          }
+        };
+
+        const selectCard=(id)=>{
+          naiGalState.selectedId=id;
+          studio.querySelectorAll('[data-gal-select]').forEach(c=>{
+            c.classList.toggle('active',c.dataset.galSelect===id);
+          });
+          renderPreviewStage(id);
+        };
+
+        studio.querySelectorAll('[data-gal-cat]').forEach(b=>b.onclick=()=>{
+          naiGalState.cat=b.dataset.galCat||'all';
+          naiGalState.platform='';
+          naiGalState.pageSize=24;
+          renderNaiGalleryStudio();
         });
-        listEl.querySelectorAll('[data-log-dl]').forEach(btn=>btn.onclick=async()=>{
-          const item=await naiLoadSlotImage(btn.dataset.logDl);
-          if(!item||!item.dataUri){msg('다운로드할 이미지가 없습니다.');return;}
-          const a=document.createElement('a');a.href=item.dataUri;a.download=`${btn.dataset.logDl}.${item.format||'webp'}`;
-          document.body.appendChild(a);a.click();a.remove();
+        studio.querySelectorAll('[data-gal-plat]').forEach(b=>b.onclick=()=>{
+          naiGalState.platform=b.dataset.galPlat||'';
+          naiGalState.pageSize=24;
+          renderNaiGalleryStudio();
         });
-        listEl.querySelectorAll('[data-log-regen]').forEach(btn=>btn.onclick=async()=>{
-          if(!cnuiNaiRuntimeEnabled()){msg('NovelAI 기능과 API 키를 먼저 활성화·적용하세요.');return;}
-          await naiRegenerateLogById(btn.dataset.logRegen);msg('해당 슬롯의 재생성을 대기열에 추가했습니다.');
+        if($('nai-gal-search'))$('nai-gal-search').oninput=e=>{
+          naiGalState.search=String(e.target.value||'');
+          naiGalState.pageSize=24;
+          renderNaiGalleryStudio();
+        };
+        if($('nai-gal-fav-only'))$('nai-gal-fav-only').onclick=()=>{
+          naiGalState.favOnly=!naiGalState.favOnly;
+          naiGalState.pageSize=24;
+          renderNaiGalleryStudio();
+        };
+        if($('nai-gal-sort'))$('nai-gal-sort').onchange=e=>{
+          naiGalState.sort=e.target.value==='oldest'?'oldest':'newest';
+          renderNaiGalleryStudio();
+        };
+        if($('nai-gal-refresh'))$('nai-gal-refresh').onclick=()=>renderNaiGalleryStudio();
+        if($('nai-gal-prune'))$('nai-gal-prune').onclick=async()=>{
+          await naiPruneVault(draft.nai?.maxLogCount||200);
+          await renderNaiGalleryStudio();
+          msg('오래된 삽화 로그를 정리했습니다.');
+        };
+        if($('nai-gal-export'))$('nai-gal-export').onclick=()=>{
+          const json=typeof naiExportLogsJson==='function'?naiExportLogsJson():'[]';
+          const blob=new Blob([json],{type:'application/json'});const url=URL.createObjectURL(blob);
+          const a=document.createElement('a');a.href=url;a.download='cnui_nai_logs.json';document.body.appendChild(a);a.click();a.remove();
+          setTimeout(()=>URL.revokeObjectURL(url),3000);
+        };
+        if($('nai-gal-clear'))$('nai-gal-clear').onclick=async()=>{
+          if(!window.confirm('생성된 NovelAI 로그와 로컬 이미지 캐시를 모두 삭제할까요?'))return;
+          await naiClearLogs();
+          await renderNaiGalleryStudio();
+          msg('모든 생성 로그를 삭제했습니다.');
+        };
+        if($('nai-gal-more'))$('nai-gal-more').onclick=()=>{
+          naiGalState.pageSize+=24;
+          renderNaiGalleryStudio();
+        };
+        studio.querySelectorAll('[data-gal-select]').forEach(card=>card.onclick=()=>{
+          selectCard(card.dataset.galSelect);
         });
-        listEl.querySelectorAll('[data-log-del]').forEach(btn=>btn.onclick=async()=>{
-          await naiDeleteLog(btn.dataset.logDel);await renderNaiLogsView();msg('로그를 삭제했습니다.');
+
+        await renderPreviewStage(naiGalState.selectedId);
+
+        studio.querySelectorAll('[data-gal-thumb]').forEach(async holder=>{
+          const sk=holder.dataset.galThumb;
+          const item=typeof naiLoadSlotImage==='function'?await naiLoadSlotImage(sk):null;
+          if(!holder.isConnected)return;
+          const star=holder.querySelector('.cn-gal-fav-star');
+          const starHtml=star?star.outerHTML:'';
+          if(item&&item.dataUri)holder.innerHTML=`<img src="${esc(item.dataUri)}" alt="" loading="lazy">${starHtml}`;
+          else holder.innerHTML=`<span class="cn-hint" style="font-size:11px">없음</span>${starHtml}`;
         });
-      }catch(err){statsBox.textContent='로그 조회 실패: '+(err?.message||err);}
+      }catch(err){
+        studio.innerHTML=`<div class="cn-status-box">삽화 스튜디오 조회 실패: ${esc(err?.message||err)}</div>`;
+      }
     }
 
     function selectPlatformSubtab(pageKey){
@@ -1522,7 +2155,7 @@
       if(choice==='pocketrisu'&&!window.confirm('현재 설치 환경이 PocketRisu임을 직접 확인했습니까?\n이 선택은 RisuAI의 dbWrite 거부에 대한 자동 우회 경로가 아닙니다.')){updateHostPanel();return;}
       try{
         await API.pluginStorage.setItem(CNUI_HOST_PREF_KEY,choice);
-        hostPreference=choice;pocketLoreSessionConsent=false;updateHostPanel();
+        hostPreference=choice;await savePocketDbConsent(false);updateHostPanel();
         msg('실행 환경 저장: '+hostStateLabel());
       }catch(error){hostPreference=previous;updateHostPanel();msg('실행 환경 저장 실패: '+(error?.message||error));}
     };
@@ -1551,6 +2184,7 @@
         if(diff.loreNeedsSync||authWasDirty){
           await queueLoreSync();
           if($('lorestatus'))$('lorestatus').textContent=loreSyncState;
+          await refreshSplitLoreStatus();
         }
         await refreshHostSettingTitle(lastCssSnapshot?.report||null);
         refreshPendingBar();
@@ -1586,7 +2220,7 @@
 
     function syncUiFromDraft(){
       withDraft(()=>syncGroupSelections());
-      for(const key of ['enabled','legacy','avoidLegacyModule','svgBadges','socialAvatars','atmosphere','ultraLight','autoRuntimeCss','fullCssCompat','venusBlessing']){
+      for(const key of ['enabled','loreEnabled','legacy','avoidLegacyModule','svgBadges','socialAvatars','atmosphere','ultraLight','autoRuntimeCss','fullCssCompat','venusBlessing']){
         if($(key))$(key).checked=!!draft[key];
       }
       if($('uiTheme'))$('uiTheme').value=draft.uiTheme||'spotify';
@@ -1625,6 +2259,10 @@
       cnuiSettingsModalOpen=false;
       await API.hideContainer();
       cnuiMenuBadge.scheduleSync();
+      if(cnuiLoreBootPending){
+        cnuiLoreBootPending=false;
+        queueLoreSync({reason:'boot'}).then(()=>cnuiMenuBadge.scheduleSync()).catch(()=>{});
+      }
     }
 
     if($('cnui-apply-changes'))$('cnui-apply-changes').onclick=()=>commitDraftChanges();
@@ -1654,7 +2292,7 @@
       applyThemePreview(nextTheme);
       refreshPendingBar();
     };
-    for(const key of ['enabled','legacy','avoidLegacyModule','svgBadges','socialAvatars','atmosphere','ultraLight','autoRuntimeCss','fullCssCompat']){
+    for(const key of ['enabled','loreEnabled','legacy','avoidLegacyModule','svgBadges','socialAvatars','atmosphere','ultraLight','autoRuntimeCss','fullCssCompat']){
       if(!$(key))continue;
       $(key).onchange=e=>{
         const value=!!e.target.checked;
@@ -1722,23 +2360,32 @@
         if(countDraftDiff(config,draft).count>0)await commitDraftChanges({quiet:true});
         if(activeHost().kind==='pocketrisu'&&!pocketLoreSessionConsent){
           if(!window.confirm('PocketRisu에 창냄 로어북을 설치/동기화할까요?\n기존 창냄 로어북이 있으면 버전을 확인해 중복 생성하지 않고 안전하게 동기화합니다.'))return;
-          pocketLoreSessionConsent=true;
+          await savePocketDbConsent(true);
         }
-        const res=await installOrUpgradeLoreModule({userConfirmed:true});
-        $('lorestatus').textContent=res.message;
-        msg(res.message);
+        const message=await queueLoreSync({reason:'install'});
+        $('lorestatus').textContent=message;
+        msg(message);
         updateStatus();
+        await refreshSplitLoreStatus();
         if($('adv-lore-viewer')?.open)await renderLoreViewer();
       }catch(error){msg('로어북 자동 설치 실패: '+(error?.message||String(error)));}
       finally{btn.disabled=false;}
     };
 
     let loreViewerData=null;
+    const LORE_PART_LABELS={syntax:'문법',atmosphere:'분위기',illust:'삽화'};
+    function entryPartKey(e){
+      if(e?.part&&LORE_PART_LABELS[e.part])return e.part;
+      if(typeof CNUI_NAI_LORE_IDS!=='undefined'&&CNUI_NAI_LORE_IDS.includes(e?.id))return 'illust';
+      return e?.kind==='R'?'atmosphere':'syntax';
+    }
     function drawLoreEntries(){
       const listEl=$('lore-viewer-list');if(!listEl||!loreViewerData)return;
       const q=String($('lore-viewer-search')?.value||'').trim().toLowerCase();
       const f=$('lore-viewer-filter')?.value||'all';
       const filtered=(loreViewerData.entries||[]).filter(e=>{
+        const part=entryPartKey(e);
+        if(loreViewerPartFilter!=='all'&&part!==loreViewerPartFilter)return false;
         if(f==='S'&&e.kind!=='S')return false;
         if(f==='R'&&e.kind!=='R')return false;
         if(f==='active'&&!e.active)return false;
@@ -1747,31 +2394,48 @@
         return (e.comment+'\n'+e.key+'\n'+e.content).toLowerCase().includes(q);
       });
       if(!filtered.length){listEl.innerHTML='<p class="cn-hint" style="padding:10px">조건에 맞는 로어북 항목이 없습니다.</p>';return;}
-      listEl.innerHTML=filtered.slice(0,300).map(e=>`<details class="cn-lore-entry"><summary><span class="cn-lore-tag ${e.kind==='R'?'kind-r':''}">${e.kind}</span><span class="cn-lore-tag ${e.active?'':'off'}">${e.active?'활성':'비활성'}</span><strong>#${e.index} ${esc(e.comment)}</strong></summary><div class="cn-lore-body"><div><b>키워드:</b> ${esc(e.key||'(없음)')} · <b>상시활성:</b> ${e.alwaysActive?'예':'아니오'}</div><pre>${esc(e.content)}</pre></div></details>`).join('');
+      listEl.innerHTML=filtered.slice(0,300).map(e=>{
+        const pk=entryPartKey(e);
+        return `<details class="cn-lore-entry"><summary><span class="cn-lore-tag">${LORE_PART_LABELS[pk]||pk}</span><span class="cn-lore-tag ${e.kind==='R'?'kind-r':''}">${e.kind}</span><span class="cn-lore-tag ${e.active?'':'off'}">${e.active?'활성':'비활성'}</span><strong>#${e.index} ${esc(e.comment)}</strong></summary><div class="cn-lore-body"><div><b>키워드:</b> ${esc(e.key||'(없음)')} · <b>상시활성:</b> ${e.alwaysActive?'예':'아니오'}</div><pre>${esc(e.content)}</pre></div></details>`;
+      }).join('');
     }
     async function renderLoreViewer(){
       const box=$('lore-diag-box');if(!box)return;
+      await refreshSplitLoreStatus();
       loreViewerData=await inspectLorebookForViewer();
       const d=loreViewerData;
       const nativeInfo=d.nativeCount===null?'미조회':`${d.nativeCount}개`;
       box.textContent=`호스트: ${d.host} | 상태: ${d.installed?'설치됨':'미설치'} (${d.via})\n모듈: ${d.moduleName} (ID: ${d.moduleId||'-'} · v${d.version||'?'})\n연결: ${d.linkedText} | 활성 S ${d.syntaxCount} / R ${d.realismCount} | 채팅 원시 엔트리: ${nativeInfo}${d.error?'\n오류: '+d.error:''}`;
       drawLoreEntries();
     }
+    root.querySelectorAll('[data-lore-part-tab]').forEach(btn=>btn.onclick=()=>{
+      loreViewerPartFilter=btn.dataset.lorePartTab||'all';
+      root.querySelectorAll('[data-lore-part-tab]').forEach(b=>{
+        const on=b.dataset.lorePartTab===loreViewerPartFilter;
+        b.classList.toggle('active',on);
+        b.setAttribute('aria-selected',on?'true':'false');
+      });
+      drawLoreEntries();
+    });
     if($('lore-viewer-search'))$('lore-viewer-search').oninput=drawLoreEntries;
     if($('lore-viewer-filter'))$('lore-viewer-filter').onchange=drawLoreEntries;
     if($('lore-viewer-refresh'))$('lore-viewer-refresh').onclick=renderLoreViewer;
     if($('adv-lore-viewer'))$('adv-lore-viewer').addEventListener('toggle',()=>{if($('adv-lore-viewer').open&&!loreViewerData)renderLoreViewer();});
-    if($('lore-download-risum'))$('lore-download-risum').onclick=()=>{
+    root.querySelectorAll('[data-lore-export-part]').forEach(btn=>btn.onclick=()=>{
+      const partKey=btn.dataset.loreExportPart;
+      const partName=LORE_PART_LABELS[partKey]||partKey;
       try{
-        const bytes=buildRisumBlobBytes();
+        const bytes=typeof buildRisumBlobBytesForPart==='function'
+          ?buildRisumBlobBytesForPart(partKey)
+          :buildRisumBlobBytes();
         const blob=new Blob([bytes],{type:'application/octet-stream'});
         const url=URL.createObjectURL(blob);
-        const a=document.createElement('a');a.href=url;a.download=`창냄_로어북_v${CNUI_LORE_VERSION}.risum`;
+        const a=document.createElement('a');a.href=url;a.download=`창냄_로어북_${partName}_v${CNUI_LORE_VERSION}.risum`;
         document.body.appendChild(a);a.click();a.remove();
         setTimeout(()=>URL.revokeObjectURL(url),4000);
-        msg('창냄 v'+CNUI_LORE_VERSION+' .risum 파일을 생성했습니다.');
-      }catch(error){msg('.risum 파일 생성 실패: '+(error?.message||error));}
-    };
+        msg(`창냄 ${partName} v${CNUI_LORE_VERSION} .risum 파일을 생성했습니다.`);
+      }catch(error){msg(`${partName} .risum 파일 생성 실패: `+(error?.message||error));}
+    });
 
     const vvfxSample="[비너스 신성 중계 CHAT|128]\n[비너스: 후후, 내 귀여운 용사님들~ 오늘도 아름다운 밤을 피워볼까요?]\n[모리안: 전장의 까마귀가 지켜보고 있다.]\n[아테나: 냉정하게 진형을 유지하십시오.]\n[토르: 크하하! 시원하게 뚫릴 텐데!]";
     const fmtVvfxInput=(ms,unit)=>unit==='ms'?String(ms):String(Number((ms/1000).toFixed(3)));
@@ -1895,10 +2559,10 @@
         const host=activeHost();if(host.kind==='unknown')throw new Error('실행 환경을 먼저 선택해 주세요.');
         if(host.kind==='pocketrisu'&&!pocketLoreSessionConsent){
           if(!window.confirm('PocketRisu 로어북 내부 S/R 항목을 동기화하시겠습니까?'))return;
-          pocketLoreSessionConsent=true;
+          await savePocketDbConsent(true);
         }
-        await queueLoreSync();$('lorestatus').textContent=loreSyncState;
-        updateStatus();msg('로어북 내부 S/R 항목 동기화를 완료했습니다.');
+        await queueLoreSync({reason:'manual'});$('lorestatus').textContent=loreSyncState;
+        updateStatus();refreshSplitLoreStatus().catch(()=>{});msg(loreSyncState);
       }catch(error){msg('로어북 동기화 실패: '+(error?.message||String(error)));}
       finally{btn.disabled=false;}
     };
@@ -1957,6 +2621,7 @@
         $('css-removal-warning').hidden=!z.exists;
         updateStatus();
         await refreshHostSettingTitle(z);
+        refreshSplitLoreStatus().catch(()=>{});
         return x;
       }catch(error){
         cssPlan=null;$('css-apply').disabled=true;cssState=runtimeCssStatus==='active'?'good':'unknown';
@@ -2041,7 +2706,7 @@
         invalidateDisplayCache();
         await API.pluginStorage.setItem('cnui.settings',config);
         draft=cloneConfig(config);
-        if(activeHost().kind==='pocketrisu')pocketLoreSessionConsent=true;
+        if(activeHost().kind==='pocketrisu')await savePocketDbConsent(true);
         const notes=[];
         let needsReloadAfter=false;
         if(activeHost().kind!=='unknown'){
@@ -2054,7 +2719,7 @@
             notes.push('CSS: '+cssRes.message);
             if(cssRes.needsReload||cssRes.mode==='customCSS')needsReloadAfter=true;
           }catch(e){notes.push('CSS 자동 설치 보류: '+(e?.message||e));}
-          try{const loreRes=await installOrUpgradeLoreModule({userConfirmed:true});notes.push('로어북: '+loreRes.message);}
+          try{const loreMessage=await queueLoreSync({reason:'install'});notes.push('로어북: '+loreMessage);}
           catch(e){notes.push('로어북 자동 설치 보류: '+(e?.message||e));}
         }else{
           if(config.enabled&&config.autoRuntimeCss){const rt=await applyRuntimeStyle();notes.push(rt.ok?'런타임 CSS 적용됨':'실행 환경 미확인으로 DB 설치 보류');}

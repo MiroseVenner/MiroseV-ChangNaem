@@ -112,14 +112,20 @@
   let displayContextInflight=null;
 
   const NAI_SLOT_KEY_SCAN_RE=/cnui-(?:auto)?slot-(cnimg_[a-z0-9_]+)/g;
-  // Hand only the slot keys present in this rendered message to the live painter
-  // (RisuAI strips data:image/webp from display HTML, so every re-render needs a repaint).
+  // Hand only non-inlay fallback slot keys to the live painter.
+  // Inlay-backed slots render natively via {{inlay::id}} -> host blobUrlCache (0 IPC).
   function requestNaiPaintForHtml(html){
     if(typeof naiScheduleChatPaint!=='function'||typeof html!=='string')return;
     if(!html.includes('cnui-slot-')&&!html.includes('cnui-autoslot-'))return;
     if(typeof cnuiNaiRuntimeEnabled!=='function'||!cnuiNaiRuntimeEnabled())return;
     const keys=new Set();
-    for(const m of html.matchAll(NAI_SLOT_KEY_SCAN_RE))keys.add(m[1]);
+    for(const m of html.matchAll(NAI_SLOT_KEY_SCAN_RE)){
+      const sk=m[1];
+      if(!sk)continue;
+      const view=typeof naiLookupSlotView==='function'?naiLookupSlotView(sk):null;
+      if(view&&view.inlayId&&(view.status==='inlay_ready'||view.status==='done'))continue;
+      if(view&&view.status==='done'&&view.dataUri)keys.add(sk);
+    }
     if(keys.size)naiScheduleChatPaint(keys);
   }
 

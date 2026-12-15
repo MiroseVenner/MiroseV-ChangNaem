@@ -6,11 +6,11 @@
   <img src="assets/brand/brand-logo.jpg" alt="MiroseV Emblem" width="112" style="border-radius: 50%;">
 </p>
 
-<h1 align="center">창냄 (ChangNaem) 베타 테스트 v0.9.2 for RisuAI</h1>
+<h1 align="center">창냄 (ChangNaem) 베타 테스트 v0.9.5 for RisuAI</h1>
 
 <p align="center">
   <strong>by <a href="https://github.com/MiroseVenner/">MiroseV</a> (Mirose Venner, The Gardener of the Poisoned Labyrinth)</strong><br>
-  RisuAI · PocketRisu 채팅 안에 70여 종의 PC·모바일 디스플레이 창과 NovelAI V5 / V4.5 삽화 생성 엔진을 경량 Zero-Lag UI로 구현하는 통합 플러그인 (<code>v0.9.2 베타 테스트</code> · <code>v0.1.9.3 → v0.9.2</code> 누적 10개 버전 통합 · 업데이트 후 <strong>로어북 동기화 필수</strong>)
+  RisuAI · PocketRisu 채팅 안에 70여 종의 PC·모바일 디스플레이 창과 NovelAI V5 / V4.5 삽화 생성 엔진을 경량 Zero-Lag UI로 구현하는 통합 플러그인 (<code>v0.9.5 베타 테스트</code> · <strong>4모듈 완전 분리</strong> · <strong>V5 Danbooru 태거 &amp; 심즈4 의상 슬롯</strong> · <strong>3단 삽화 이미지 스튜디오</strong>)
 </p>
 
 ---
@@ -38,7 +38,7 @@ https://raw.githubusercontent.com/MiroseVenner/MiroseV-ChangNaem/main/dist/cnui.
    - 설치·업데이트 직후 창냄이 정상 동작에 필요한 **초기 4종 권한(DB 읽기 · 화면 DOM 제어 · 채팅 스크립트 훅 · DB 쓰기)**을 한 번에 요청합니다.
 2. 플러그인 목록에 표시되는 **창냄** 메뉴(1줄 라벨 + 상태 알약 배지)를 클릭합니다.
 3. 자동으로 열리는 **3단계 간편 설치 마법사**에서 원하는 창 카테고리를 고르고 **완료 및 자동 설치**를 누릅니다.
-   - 플러그인 활성화, 디자인 CSS 자동 적용(런타임 주입 우선 · 차단 시 `customCSS` 안전 저장), **통합 로어북 330개(S 169 / R 161)** 자동 설치 및 버전 동기화가 한 번에 완료됩니다.
+   - 플러그인 활성화, 디자인 CSS 자동 적용(런타임 주입 우선 · 차단 시 `customCSS` 안전 저장), **분할 로어북 3모듈 — 문법(S 167) · 분위기(R 160) · 삽화(NAI 3)** 자동 설치·강제 활성화 및 기존 통합 로어북 안전 이관(구 모듈은 OFF 백업 보존)이 한 번에 완료됩니다.
    - `customCSS` 폴백이 동작한 경우 안내에 따라 **F5(새로고침) 또는 앱 재시작 1회**를 실행해 주세요.
 
 ---
@@ -56,9 +56,11 @@ https://raw.githubusercontent.com/MiroseVenner/MiroseV-ChangNaem/main/dist/cnui.
   - RisuPotify 스타일 단일 컬럼 설정 창 & 4종 화면 테마(`리스포티파이` · `장미서재` · `백합정원` · `블랙앤화이트`) O(1) 즉시 전환 지원.
   - 활성 플랫폼만 동적 조립하는 경량 CSS 엔진 + PNG 스프라이트 시트 + 초경량 모드 지원.
   - 타 테마 플러그인(장미서재·백합정원 등) 및 외부 삽화 모듈(아르곤·카본 등)과의 공존 보호 계층 내장.
-- **NovelAI V5 / V4.5 삽화 생성 엔진 (v0.7.0~, 기본 OFF · Zero-Cost)**:
+- **NovelAI V5 / V4.5 삽화 생성 엔진 (v0.9.5, 기본 OFF · Zero-Cost)**:
   - 기능을 끄면 API 호출·추가 CSS·IPC 비용 0.
-  - 켜면 19개 플랫폼 렌더러의 `[🖼장면:]`·`[🖼방송화면:]`·`[🖼짤방:]`·`[🖼사진:]`·`[🖼배경:]` 슬롯을 다중 API 키 라운드로빈, 내장 14종 그림체 + NAIA `.json` 프리셋, 랜덤 그림체 그룹·플랫폼별 그림체 매트릭스, 봇별 캐릭터 프롬프트·V5 Character Reference, 7종 보조 LLM, IndexedDB/하이브리드 영구 보관으로 자동 렌더링.
+  - 켜면 `createInlay` + `{{inlay::id}}` 0-IPC 즉시 렌더링과 3중 영구 복원(`readInlay` → `readImage` → `getLocalPluginStorage()`), 4모듈 분리 구조(문법/분위기/삽화 지시/그림 자산 폴백 보관함)로 쾌적하게 동작.
+  - **V5 Danbooru 태거 & 심즈4 의상 슬롯**: 봇 카드·로어북 AI 외형 자동 추출, 4파트 외형 태그(체형·외형·악세서리·네거티브), 8종 기본 + 커스텀 심즈4 의상 슬롯, 다중 캐릭터 좌표(`use_coords`), 구도·소품 연속성, 커뮤니티 이미지-퍼스트 지침 지원.
+  - **3단 삽화 이미지 스튜디오**: 카테고리·서비스별 필터, 즐겨찾기, 대형 프리뷰, Danbooru 프롬프트/네거티브 열람·복사, 새 시드/같은 시드 재생성, 다운로드·삭제를 설정창 내부 3단 갤러리에서 관리.
 - **ARCHEIA 비너스 v0.5.1 호환 모드**:
   - 비너스의 가호 신성 중계 채팅 호환 코드(`packages/plugin/compat/venus/`)를 원형 보존하여 타 플랫폼과 병행 사용 가능.
 

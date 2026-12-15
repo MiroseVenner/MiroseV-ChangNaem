@@ -71,11 +71,11 @@
   async function cnuiUnwrapSafeArray(safeArr){
     if(!safeArr)return [];
     if(Array.isArray(safeArr))return safeArr;
+    if(typeof cnuiFastUnwrapSafeArray==='function'){
+      return cnuiFastUnwrapSafeArray(safeArr);
+    }
     if(API && typeof API.unwarpSafeArray==='function'){
       try{const res=await API.unwarpSafeArray(safeArr);if(Array.isArray(res))return res;}catch{}
-    }
-    if(API && typeof API.unwrapSafeArray==='function'){
-      try{const res=await API.unwrapSafeArray(safeArr);if(Array.isArray(res))return res;}catch{}
     }
     return [];
   }

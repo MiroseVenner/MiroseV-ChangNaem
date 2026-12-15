@@ -105,6 +105,125 @@
     const type=meta.k==='dc'?'정식 갤러리':meta.k==='dcminor'?'마이너 갤러리':meta.k==='dcmini'?'미니 갤러리':'';
     return `<div class="cnui-community cnui-community-${meta.k}">${type?`<div class="cnui-community-type">dcinside · ${type}</div>`:''}${rendered}${communityModerator(meta)}</div>`;
   }
+  // v0.9.4: recover LLM-merged single-line replies (e.g. "- A: ... B(고정): ... A: ...")
+  // and creative reply prefixes ("ㄴ ", "↳ ", "Re: ", "답글: ") without breaking normal prose.
+  const CNUI_INLINE_BADGE_SPEAKER_RE = /(?:^|\s)([^\s:：()\[\]<>]{1,18}\((?:고정|반고정|유동|파딱|주딱|완장|매니저|부매니저|스탭|운영자|관리자|글쓴이|익명\d*|\d{1,3}\.\d{1,3})\))\s*[:：]\s+(?=\S)/g;
+  const CNUI_INLINE_MARKER_SPEAKER_RE = /\s+(?:--|ㄴ|↳|→)\s+([^:：\r\n\[\]<>]{1,28})\s*[:：]\s+(?=\S)/g;
+
+  function _cnuiBracketRanges(str){
+    const ranges=[];
+    let depth=0,start=-1;
+    for(let i=0;i<str.length;i++){
+      const ch=str[i];
+      if(ch==='['||ch==='［'){if(depth===0)start=i;depth++;}
+      else if((ch===']'||ch==='］')&&depth>0){depth--;if(depth===0&&start>=0){ranges.push([start,i+1]);start=-1;}}
+    }
+    return ranges;
+  }
+
+  function cnuiSplitInlineCommunityReplies(firstAuthor, firstReply, text, seedAuthors){
+    const raw=String(text||'');
+    if(!raw||raw.length<12)return [{reply:firstReply,author:firstAuthor,text:raw}];
+    const brackets=_cnuiBracketRanges(raw);
+    const inBracket=pos=>brackets.some(([s,e])=>pos>=s&&pos<e);
+    const hits=[];
+    const addHit=(start,end,author)=>{
+      if(start<=0||inBracket(start))return;
+      if(hits.some(h=>!(end<=h.start||start>=h.end)))return;
+      hits.push({start,end,author:author.trim()});
+    };
+
+    CNUI_INLINE_BADGE_SPEAKER_RE.lastIndex=0;
+    let m;
+    while((m=CNUI_INLINE_BADGE_SPEAKER_RE.exec(raw))){
+      const leadSpace=/^\s/.test(m[0])?1:0;
+      const start=m.index+leadSpace;
+      if(start>0)addHit(start,m.index+m[0].length,m[1]);
+    }
+    CNUI_INLINE_MARKER_SPEAKER_RE.lastIndex=0;
+    while((m=CNUI_INLINE_MARKER_SPEAKER_RE.exec(raw))){
+      addHit(m.index,m.index+m[0].length,m[1]);
+    }
+
+    const known=new Set();
+    const pushAuthor=a=>{
+      const clean=String(a||'').trim();
+      if(clean.length>=2)known.add(clean);
+      const base=clean.replace(/\([^()]*\)$/,'').trim();
+      if(base.length>=2)known.add(base);
+    };
+    pushAuthor(firstAuthor);
+    for(const a of seedAuthors||[])pushAuthor(a);
+    for(const h of hits)pushAuthor(h.author);
+
+    if(known.size){
+      const names=[...known].sort((a,b)=>b.length-a.length).map(n=>n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+      const knownRe=new RegExp(`\\s+(${names.join('|')})\\s*[:：]\\s+(?=\\S)`,'g');
+      while((m=knownRe.exec(raw))){
+        if(/^(?:https?|ftp)$/i.test(m[1]))continue;
+        addHit(m.index,m.index+m[0].length,m[1]);
+      }
+    }
+
+    if(!hits.length)return [{reply:firstReply,author:firstAuthor,text:raw}];
+    hits.sort((a,b)=>a.start-b.start);
+    const out=[];
+    const headText=raw.slice(0,hits[0].start).trim();
+    out.push({reply:firstReply,author:firstAuthor,text:headText});
+    for(let i=0;i<hits.length;i++){
+      const segEnd=i+1<hits.length?hits[i+1].start:raw.length;
+      const segText=raw.slice(hits[i].end,segEnd).trim();
+      if(segText)out.push({reply:true,author:hits[i].author,text:segText});
+    }
+    return out;
+  }
+
+  function cnuiParseCommunityCommentLine(trimmed, postAuthor, comments){
+    if(!trimmed)return true;
+    if(parseCnuiIllustTag(trimmed,{allowLegacy:true})){
+      if(comments.length){comments[comments.length-1].text+='\n'+trimmed;return true;}
+      return false;
+    }
+    let reply=false,author='',text='';
+    let m=/^(--?)\s+([^:：]+)\s*[:：]\s*(.*)$/.exec(trimmed);
+    if(m){
+      reply=m[1]==='--';author=m[2].trim();text=m[3];
+    }else if((m=/^(?:ㄴ|↳|→|Re\s*[:：]|답글\s*[:：]|대댓글\s*[:：])\s*([^:：\r\n]{1,36})\s*[:：]\s*(.*)$/i.exec(trimmed))){
+      reply=true;author=m[1].trim();text=m[2];
+    }else if((m=/^[•●◦*]\s+([^:：\r\n]{1,36})\s*[:：]\s*(.*)$/.exec(trimmed))){
+      reply=false;author=m[1].trim();text=m[2];
+    }else{
+      return false;
+    }
+    if(!author)return false;
+    const seeds=[postAuthor];
+    for(let i=Math.max(0,comments.length-6);i<comments.length;i++)seeds.push(comments[i].author);
+    const split=cnuiSplitInlineCommunityReplies(author,reply,text,seeds);
+    for(const item of split)comments.push(item);
+    return true;
+  }
+
+  function cnuiRenderCommunityCommentBody(text, meta, ordRef){
+    const raw=String(text||'');
+    if(cnuiHasIllustCandidate(raw)&&typeof CNUI_ILLUST_TAG_RE!=='undefined'){
+      const re=cnuiIllustScanRe();
+      let cursor=0,out='',m;
+      while((m=re.exec(raw))){
+        if(!m[0].includes('🖼')&&!parseCnuiIllustTag(m[0],{allowLegacy:true}))continue;
+        const before=raw.slice(cursor,m.index);
+        if(before)out+=formatWithForeignEmbeds(before,seg=>communityPlainText(seg,meta.search).replace(/\r?\n/g,'<br>'));
+        out+=renderCnuiIllustSlot(m[0],{platformId:meta.k,layout:'inline',defaultRatio:'mild_wide',ordinal:ordRef.n++});
+        cursor=m.index+m[0].length;
+      }
+      if(cursor>0){
+        const tail=raw.slice(cursor);
+        if(tail)out+=formatWithForeignEmbeds(tail,seg=>communityPlainText(seg,meta.search).replace(/\r?\n/g,'<br>'));
+        return out;
+      }
+    }
+    return formatWithForeignEmbeds(raw,seg=>communityPlainText(seg,meta.search).replace(/\r?\n/g,'<br>'));
+  }
+
   function communityPost(meta,lines){
     if(KR_COMMUNITY_EXT_KEYS.has(meta.k))return renderKrCommunityExtPost(meta,lines);
     let author='',body=[],comments=[],inComments=false,sawBody=false,sawComments=false;
@@ -122,8 +241,7 @@
           idx=emb.endIdx;
           continue;
         }
-        const m=/^(--?)\s+([^:：]+)\s*[:：]\s*(.*)$/.exec(line.trim());if(!m)return null;
-        comments.push({reply:m[1]==='--',author:m[2].trim(),text:m[3]});
+        if(!cnuiParseCommunityCommentLine(line.trim(),author,comments))return null;
       }else if(sawBody){
         const emb=consumeForeignEmbedLines(lines,idx);
         if(emb){body.push(emb.raw);idx=emb.endIdx;continue;}
@@ -134,9 +252,10 @@
     const label=meta.k==='dc'?'정식 갤러리':meta.k==='dcminor'?'마이너 갤러리':meta.k==='dcmini'?'미니 갤러리':boardNames[meta.k];
     const root=hash(meta.k+'|'+meta.section+'|'+meta.postTitle+'|'+author);
     const views=20+root%2500+comments.length*21,likes=1+(root%29)+Math.floor(comments.length/3);
+    const commentNaiOrd={n:100};
     const commentsHtml=comments.map((item,i)=>{
       const owner=item.author===author;
-      const commentBodyHtml=formatWithForeignEmbeds(item.text,seg=>communityPlainText(seg,meta.search).replace(/\r?\n/g,'<br>'));
+      const commentBodyHtml=cnuiRenderCommunityCommentBody(item.text,meta,commentNaiOrd);
       return `<div class="cnui11-soc-detail-comment cnui-community-comment${item.reply?' cnui11-soc-detail-reply cnui-community-reply':''}"><div class="cnui11-soc-detail-comment-head cnui-community-comment-title"><b>${esc(item.author)}</b>${owner?'<span class="cnui-community-owner">글쓴이</span>':''}<small>#${i+1}</small>${meta.manage?'<span class="cnui-community-moderation">댓글 관리</span>':''}</div><div class="cnui11-soc-detail-comment-body cnui-community-comment-body">${commentBodyHtml}</div></div>`;
     }).join('');
     const base=CNUI_DC_KEYS.has(meta.k)?'dc':meta.k==='fourchan'?'four':meta.k;

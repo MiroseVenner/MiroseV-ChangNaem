@@ -552,9 +552,16 @@
     const src = String(rawTag ?? '');
     if (!src) return null;
     if (src.includes('🖼')) {
-      const cleaned = cnuiUnwrapLine(src);
-      const m = CNUI_ILLUST_TAG_RE.exec(cleaned) || CNUI_ILLUST_TAG_RE.exec(src);
-      if (m) return _cnuiParseIllustParts(m[1], m[2], m[3], m[0], false);
+      const cleaned = cnuiUnwrapLine(src).trim();
+      let m = CNUI_ILLUST_TAG_RE.exec(cleaned);
+      if (m && m[0].trim() === cleaned) {
+        return _cnuiParseIllustParts(m[1], m[2], m[3], m[0], false);
+      }
+      const trimmedSrc = src.trim();
+      m = CNUI_ILLUST_TAG_RE.exec(trimmedSrc);
+      if (m && m[0].trim() === trimmedSrc) {
+        return _cnuiParseIllustParts(m[1], m[2], m[3], m[0], false);
+      }
       return null;
     }
     if (!allowLegacy || !/[\[［]/.test(src) || !cnuiNaiShouldUpgradeLegacy()) return null;
@@ -598,6 +605,10 @@
     if (typeof naiScheduleSlotHydration === 'function') naiScheduleSlotHydration(slotKey);
   }
 
+  function _cnuiValidInlayId(id) {
+    return typeof id === 'string' && /^[A-Za-z0-9_-]{4,128}$/.test(id);
+  }
+
   function _cnuiNaiMetaHtml(kindLabel, desc, meta, actCls, slotKey) {
     const styleLabel = meta && meta.styleName ? `<span class="cnui-nai-meta-kv">화풍: <b>${_cnuiNaiEsc(meta.styleName)}</b></span>` : '';
     const seedLabel = (meta && meta.seed !== undefined && meta.seed !== null && meta.seed !== '')
@@ -636,16 +647,32 @@
     const attrs = `data-cnui-slot="${_cnuiNaiEsc(slotKey)}" data-cnui-platform="${_cnuiNaiEsc(pid)}" data-cnui-ratio="${_cnuiNaiEsc(ratioKey)}"`;
     const actCls = (actType) => `cnui-nai-act cnui-act-${actType} cnui-act-slot-${slotKey} cnui-act-plat-${pid} cnui-act-ratio-${ratioKey}`;
 
-    if (status === 'done' && view?.dataUri) {
-      const imgHtml = `<img class="cnui-nai-img" src="${_cnuiNaiEsc(view.dataUri)}" alt="${_cnuiNaiEsc(parsed.desc)}" loading="lazy" decoding="async">`;
+    const inlayId = _cnuiValidInlayId(view?.inlayId) ? view.inlayId : (_cnuiValidInlayId(meta?.inlayId) ? meta.inlayId : '');
+
+    // v0.9.4 (Carbon-style): emit native {{inlay::id}} so RisuAI parseInlayAssets renders
+    // via host blobUrlCache with 0 IPC and 0 Base64 transfer.
+    if ((status === 'inlay_ready' || status === 'done') && inlayId) {
+      const inlayTok = `{{inlay::${inlayId}}}`;
       if (layout === 'bg') {
-        return `<div class="cnui-nai-bg-layer ${hookCls}" ${attrs}>${imgHtml}</div>`;
+        return `<div class="cnui-nai-bg-layer cnui-has-inlay ${hookCls}" ${attrs}>${inlayTok}</div>`;
       }
       const metaHtml = _cnuiNaiMetaHtml(parsed.kind, parsed.desc, meta, actCls, slotKey);
       if (layout === 'frame') {
-        return `<div class="cnui-nai-frame ${ratioCls} ${hookCls}" ${attrs}>${imgHtml}</div>${metaHtml}`;
+        return `<div class="cnui-nai-frame cnui-has-inlay ${ratioCls} ${hookCls}" ${attrs}>${inlayTok}</div>${metaHtml}`;
       }
-      return `<figure class="cnui-nai-box ${hookCls}" ${attrs}><div class="cnui-nai-frame ${ratioCls} ${hookCls}" ${attrs}>${imgHtml}</div>${metaHtml}</figure>`;
+      return `<figure class="cnui-nai-box cnui-has-inlay ${hookCls}" ${attrs}><div class="cnui-nai-frame cnui-has-inlay ${ratioCls} ${hookCls}" ${attrs}>${inlayTok}</div>${metaHtml}</figure>`;
+    }
+
+    if (status === 'done' && view?.dataUri) {
+      const imgHtml = `<img class="cnui-nai-img" src="${_cnuiNaiEsc(view.dataUri)}" alt="${_cnuiNaiEsc(parsed.desc)}" loading="lazy" decoding="async">`;
+      if (layout === 'bg') {
+        return `<div class="cnui-nai-bg-layer cnui-has-img ${hookCls}" ${attrs}>${imgHtml}</div>`;
+      }
+      const metaHtml = _cnuiNaiMetaHtml(parsed.kind, parsed.desc, meta, actCls, slotKey);
+      if (layout === 'frame') {
+        return `<div class="cnui-nai-frame cnui-has-img ${ratioCls} ${hookCls}" ${attrs}>${imgHtml}</div>${metaHtml}`;
+      }
+      return `<figure class="cnui-nai-box cnui-has-img ${hookCls}" ${attrs}><div class="cnui-nai-frame cnui-has-img ${ratioCls} ${hookCls}" ${attrs}>${imgHtml}</div>${metaHtml}</figure>`;
     }
 
     if (status === 'stored' || (status === 'done' && !view?.dataUri)) {
@@ -782,9 +809,13 @@
     const status = view.status;
     let inner = '';
 
-    if (status === 'done' && view.dataUri) {
+    const inlayId = _cnuiValidInlayId(view?.inlayId) ? view.inlayId : (_cnuiValidInlayId(meta?.inlayId) ? meta.inlayId : '');
+
+    if ((status === 'inlay_ready' || status === 'done') && inlayId) {
+      inner = `<div class="cnui-nai-frame cnui-has-inlay ${ratioCls} ${hookCls}" ${attrs}>{{inlay::${inlayId}}}</div>${_cnuiNaiMetaHtml('자동', desc, meta, actCls, slotKey)}`;
+    } else if (status === 'done' && view.dataUri) {
       const imgHtml = `<img class="cnui-nai-img" src="${_cnuiNaiEsc(view.dataUri)}" alt="${_cnuiNaiEsc(desc || '자동 삽화')}" loading="lazy" decoding="async">`;
-      inner = `<div class="cnui-nai-frame ${ratioCls} ${hookCls}" ${attrs}>${imgHtml}</div>${_cnuiNaiMetaHtml('자동', desc, meta, actCls, slotKey)}`;
+      inner = `<div class="cnui-nai-frame cnui-has-img ${ratioCls} ${hookCls}" ${attrs}>${imgHtml}</div>${_cnuiNaiMetaHtml('자동', desc, meta, actCls, slotKey)}`;
     } else if (status === 'stored' || status === 'done') {
       _cnuiNaiHydrate(slotKey);
       inner = `<div class="cnui-nai-placeholder is-loading ${ratioCls} ${hookCls}" ${attrs}><div class="cnui-nai-status">보관함 이미지 불러오는 중...</div></div>`;

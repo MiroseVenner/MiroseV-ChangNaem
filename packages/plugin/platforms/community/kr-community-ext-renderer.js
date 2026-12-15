@@ -406,9 +406,13 @@
           idx = emb.endIdx;
           continue;
         }
-        const m = /^(--?)\s+([^:：]+)\s*[:：]\s*(.*)$/.exec(line.trim());
-        if (!m) return null;
-        comments.push({ reply: m[1] === '--', author: m[2].trim(), text: m[3] });
+        if (typeof cnuiParseCommunityCommentLine === 'function') {
+          if (!cnuiParseCommunityCommentLine(line.trim(), author, comments)) return null;
+        } else {
+          const m = /^(--?)\s+([^:：]+)\s*[:：]\s*(.*)$/.exec(line.trim());
+          if (!m) return null;
+          comments.push({ reply: m[1] === '--', author: m[2].trim(), text: m[3] });
+        }
       } else if (sawBody) {
         const emb = consumeForeignEmbedLines(lines, idx);
         if (emb) {

@@ -7,10 +7,42 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 
-const VERSION = '0.9.2';
+const VERSION = '0.9.5';
 const PLUGIN_FILENAME = `창냄_베타_테스트_플러그인_v${VERSION}.js`;
 const AUTO_UPDATE_FILENAME = 'cnui.js';
-const LORE_FILENAME = `창냄_베타_테스트_로어북_v${VERSION}.risum`;
+const SPLIT_LORE_SPECS = [
+  {
+    part: 'syntax',
+    id: 'cnui-lore-syntax-v1',
+    namespace: 'cnui_lore_syntax',
+    catalog: 'cnui_lore_split_syntax',
+    name: `창냄(ChangNaem) 문법 로어북 v${VERSION}`,
+    filename: `창냄_로어북_문법_v${VERSION}.risum`,
+    expectedCount: 167,
+    summaryLabel: '플랫폼 기본 문법 S',
+  },
+  {
+    part: 'atmosphere',
+    id: 'cnui-lore-atmosphere-v1',
+    namespace: 'cnui_lore_atmosphere',
+    catalog: 'cnui_lore_split_atmosphere',
+    name: `창냄(ChangNaem) 분위기 로어북 v${VERSION}`,
+    filename: `창냄_로어북_분위기_v${VERSION}.risum`,
+    expectedCount: 160,
+    summaryLabel: '플랫폼 현실성·분위기 보강 R',
+  },
+  {
+    part: 'illust',
+    id: 'cnui-lore-illust-v1',
+    namespace: 'cnui_lore_illust',
+    catalog: 'cnui_lore_split_illust',
+    name: `창냄(ChangNaem) 삽화 로어북 v${VERSION}`,
+    filename: `창냄_로어북_삽화_v${VERSION}.risum`,
+    expectedCount: 3,
+    summaryLabel: 'NovelAI 삽화 지시 S 2개 + R 1개',
+  },
+];
+const SPLIT_LORE_FILENAMES = new Set(SPLIT_LORE_SPECS.map((s) => s.filename));
 const CHAT_TESTS_FILENAME = 'CHAT_TESTS.md';
 const EXPECTED_UPDATE_URL = 'https://raw.githubusercontent.com/MiroseVenner/MiroseV-ChangNaem/main/dist/cnui.js';
 
@@ -147,7 +179,7 @@ function encodeRisum(moduleObj) {
 function main() {
   verifyVenusIntegrity();
 
-  const lorePath = path.join(ROOT, 'packages/lorebook/entries/cnui-lorebook-v0.9.2.json');
+  const lorePath = path.join(ROOT, `packages/lorebook/entries/cnui-lorebook-v${VERSION}.json`);
   const entries = JSON.parse(fs.readFileSync(lorePath, 'utf8'));
   if (!Array.isArray(entries) || entries.length !== 330) {
     throw new Error(`Expected 330 lorebook entries, got ${Array.isArray(entries) ? entries.length : typeof entries}`);
@@ -156,6 +188,20 @@ function main() {
   const rCount = entries.filter((e) => e?.icuiActivation?.kind === 'R').length;
   if (sCount !== 169 || rCount !== 161) {
     throw new Error(`Expected S=169/R=161, got S=${sCount}/R=${rCount}`);
+  }
+  const isNaiEntry = (e) =>
+    e?.icuiActivation?.scope === 'nai/illust' ||
+    (Array.isArray(e?.icuiActivation?.scopes) && e.icuiActivation.scopes.some((p) => Array.isArray(p) && p.includes('nai/illust')));
+  const splitBuckets = {
+    syntax: entries.filter((e) => !isNaiEntry(e) && e?.icuiActivation?.kind === 'S'),
+    atmosphere: entries.filter((e) => !isNaiEntry(e) && e?.icuiActivation?.kind === 'R'),
+    illust: entries.filter((e) => isNaiEntry(e)),
+  };
+  for (const spec of SPLIT_LORE_SPECS) {
+    const bucket = splitBuckets[spec.part];
+    if (bucket.length !== spec.expectedCount) {
+      throw new Error(`Expected ${spec.part}=${spec.expectedCount}, got ${bucket.length}`);
+    }
   }
   const minifiedEntries = JSON.stringify(entries);
 
@@ -216,7 +262,7 @@ function main() {
       fs.statSync(full).isFile() &&
       existing !== PLUGIN_FILENAME &&
       existing !== AUTO_UPDATE_FILENAME &&
-      existing !== LORE_FILENAME &&
+      !SPLIT_LORE_FILENAMES.has(existing) &&
       existing !== CHAT_TESTS_FILENAME &&
       existing !== 'SHA256SUMS.txt'
     ) {
@@ -229,24 +275,29 @@ function main() {
   fs.writeFileSync(distPluginPath, pluginSource, 'utf8');
   fs.writeFileSync(distAutoUpdatePath, pluginSource, 'utf8');
 
-  const canonicalModule = {
-    id: 'cnui-lorebook-module-v1',
-    namespace: 'cnui_lore_catalog',
-    name: `창냄(ChangNaem) 전용 로어북 v${VERSION}`,
-    description:
-      `창냄(ChangNaem) 통합 로어북 v${VERSION} by MiroseV (기본 문법 S ${sCount}개 + 현실성 보강 R ${rCount}개)\n` +
-      `<!-- CNUI-LORE-META id=cnui-lore-catalog version=${VERSION} s=${sCount} r=${rCount} -->`,
-    icuiCatalog: 'icui124_lore_catalog',
-    icuiCatalogVersion: VERSION,
-    lorebook: entries,
-    regex: [],
-    trigger: [],
-    assets: [],
-  };
-
-  const risumBytes = encodeRisum(canonicalModule);
-  const distLorePath = path.join(distDir, LORE_FILENAME);
-  fs.writeFileSync(distLorePath, risumBytes);
+  const splitOutputs = [];
+  for (const spec of SPLIT_LORE_SPECS) {
+    const partEntries = splitBuckets[spec.part];
+    const modObj = {
+      id: spec.id,
+      namespace: spec.namespace,
+      name: spec.name,
+      description:
+        `${spec.name} by MiroseV (${spec.summaryLabel} ${partEntries.length}개)\n` +
+        `<!-- CNUI-LORE-META id=${spec.id} part=${spec.part} version=${VERSION} count=${partEntries.length} -->`,
+      icuiCatalog: spec.catalog,
+      icuiCatalogVersion: VERSION,
+      lorebook: partEntries,
+      regex: [],
+      trigger: [],
+      assets: [],
+    };
+    const risumBytes = encodeRisum(modObj);
+    const distLorePath = path.join(distDir, spec.filename);
+    fs.writeFileSync(distLorePath, risumBytes);
+    const loreHash = sha256Buffer(risumBytes);
+    splitOutputs.push({ spec, distLorePath, bytesLen: risumBytes.length, hash: loreHash });
+  }
 
   const srcChatTestsPath = path.join(ROOT, 'docs', CHAT_TESTS_FILENAME);
   const distChatTestsPath = path.join(distDir, CHAT_TESTS_FILENAME);
@@ -257,27 +308,32 @@ function main() {
   if (pluginHash !== autoUpdateHash) {
     throw new Error('dist/cnui.js hash mismatch against versioned plugin output');
   }
-  const loreHash = sha256Buffer(fs.readFileSync(distLorePath));
   const testsHash = sha256Buffer(fs.readFileSync(distChatTestsPath));
 
-  fs.writeFileSync(
-    path.join(distDir, 'SHA256SUMS.txt'),
-    `${pluginHash}  ${PLUGIN_FILENAME}\n${autoUpdateHash}  ${AUTO_UPDATE_FILENAME}\n${loreHash}  ${LORE_FILENAME}\n${testsHash}  ${CHAT_TESTS_FILENAME}\n`,
-    'utf8'
-  );
+  const sumLines = [
+    `${pluginHash}  ${PLUGIN_FILENAME}`,
+    `${autoUpdateHash}  ${AUTO_UPDATE_FILENAME}`,
+    ...splitOutputs.map((o) => `${o.hash}  ${o.spec.filename}`),
+    `${testsHash}  ${CHAT_TESTS_FILENAME}`,
+  ];
+  fs.writeFileSync(path.join(distDir, 'SHA256SUMS.txt'), sumLines.join('\n') + '\n', 'utf8');
 
   // Archive snapshot into src/vX.Y.Z/ when running in full dev workspace
   if (hasSrcArchive) {
     const archiveDir = path.join(ROOT, `src/v${VERSION}`);
     fs.mkdirSync(archiveDir, { recursive: true });
     fs.copyFileSync(distPluginPath, path.join(archiveDir, PLUGIN_FILENAME));
-    fs.copyFileSync(distLorePath, path.join(archiveDir, LORE_FILENAME));
+    for (const o of splitOutputs) {
+      fs.copyFileSync(o.distLorePath, path.join(archiveDir, o.spec.filename));
+    }
     fs.copyFileSync(distChatTestsPath, path.join(archiveDir, CHAT_TESTS_FILENAME));
   }
 
   console.log(`[build] Plugin written: dist/${PLUGIN_FILENAME} (${pluginSource.length} chars, sha256=${pluginHash.slice(0, 12)}...)`);
   console.log(`[build] Auto-update written: dist/${AUTO_UPDATE_FILENAME} (${pluginSource.length} chars, sha256=${autoUpdateHash.slice(0, 12)}...)`);
-  console.log(`[build] Lorebook written: dist/${LORE_FILENAME} (${risumBytes.length} bytes, sha256=${loreHash.slice(0, 12)}...)`);
+  for (const o of splitOutputs) {
+    console.log(`[build] Split lorebook (${o.spec.part}) written: dist/${o.spec.filename} (${o.bytesLen} bytes, sha256=${o.hash.slice(0, 12)}...)`);
+  }
   console.log(`[build] Syntax tests copied: dist/${CHAT_TESTS_FILENAME} (sha256=${testsHash.slice(0, 12)}...)`);
   if (hasSrcArchive) {
     console.log(`[build] Archived copies to src/v${VERSION}/`);

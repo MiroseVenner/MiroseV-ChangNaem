@@ -9,6 +9,36 @@
   const cnuiGrantedPerms=new Set();
   let cnuiDisplayHandlerRegistered=false;
   let cnuiOutputHandlerRegistered=false;
+  let cnuiChatOutputListenerRegistered=false;
+  // v0.9.3 - persistent PocketRisu DB-write consent (user-approved 2026-12-15) and module write queue.
+  const CNUI_POCKET_CONSENT_KEY='cnui.pocketDbConsent.v1';
+  let cnuiLoreAutoIssue=false;
+  let cnuiLoreBootPending=false;
+  let cnuiModuleWriteTail=Promise.resolve();
+
+  // RisuAI replaces the whole `modules` array on every write: every ChangNaem module writer
+  // (lorebook sync, NAI image vault) runs through this single queue so writes never interleave.
+  function cnuiModuleWrite(work){
+    const result=cnuiModuleWriteTail.then(()=>work());
+    cnuiModuleWriteTail=result.catch(()=>undefined);
+    return result;
+  }
+
+  async function loadPocketDbConsent(){
+    try{
+      const saved=await API.pluginStorage.getItem(CNUI_POCKET_CONSENT_KEY);
+      if(saved===true)pocketLoreSessionConsent=true;
+    }catch(error){console.warn('[CNUI] PocketRisu consent unreadable',error);}
+    return pocketLoreSessionConsent;
+  }
+  async function savePocketDbConsent(on){
+    pocketLoreSessionConsent=Boolean(on);
+    try{
+      if(on)await API.pluginStorage.setItem(CNUI_POCKET_CONSENT_KEY,true);
+      else await API.pluginStorage.removeItem(CNUI_POCKET_CONSENT_KEY);
+    }catch(error){console.warn('[CNUI] PocketRisu consent not saved',error);}
+    return pocketLoreSessionConsent;
+  }
 
   async function withContainerHiddenForPermission(fn){
     const shouldToggle=cnuiSettingsModalOpen&&typeof API.hideContainer==='function'&&typeof API.showContainer==='function';
@@ -37,7 +67,42 @@
         cnuiOutputHandlerRegistered=true;
       }catch(error){console.warn('[CNUI NAI] Output handler skipped',error);}
     }
+    if(!cnuiChatOutputListenerRegistered&&typeof API.addRisuChatListener==='function'&&typeof naiChatOutputListener==='function'){
+      try{
+        await API.addRisuChatListener('output',naiChatOutputListener);
+        cnuiChatOutputListenerRegistered=true;
+      }catch(error){console.warn('[CNUI NAI] Chat output listener skipped (using editoutput fallback)',error);}
+    }
     return Boolean(cnuiDisplayHandlerRegistered);
+  }
+
+  // v0.9.4: parallel chunked SafeClassArray unwrap (2 bridge round-trips instead of n+1 serial calls).
+  async function cnuiFastUnwrapSafeArray(safeArr){
+    if(!safeArr)return [];
+    if(Array.isArray(safeArr))return safeArr;
+    try{
+      const rawLen=typeof safeArr.length==='function'?await safeArr.length():safeArr.length;
+      const len=Number(rawLen);
+      if(Number.isSafeInteger(len)&&len>=0){
+        if(len===0)return [];
+        const out=new Array(len);
+        const CHUNK=32;
+        for(let off=0;off<len;off+=CHUNK){
+          const end=Math.min(len,off+CHUNK);
+          const batch=[];
+          for(let i=off;i<end;i++){
+            batch.push(typeof safeArr.at==='function'?safeArr.at(i):Promise.resolve(safeArr[i]));
+          }
+          const vals=await Promise.all(batch);
+          for(let j=0;j<vals.length;j++)out[off+j]=vals[j];
+        }
+        return out;
+      }
+    }catch{}
+    if(API && typeof API.unwarpSafeArray==='function'){
+      try{const res=await API.unwarpSafeArray(safeArr);if(Array.isArray(res))return res;}catch{}
+    }
+    return [];
   }
 
   async function requestAllCnuiPermissions(purpose='권한 확인',{requireDbWrite=false,forceHide=false,registerHandlers=true}={}){

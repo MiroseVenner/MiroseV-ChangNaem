@@ -324,8 +324,9 @@
     if (!raw || raw.length > 1500) return null;
     const nl = raw.match(/[\r\n]+$/)?.[0] || '';
     const trimmed = cnuiUnwrapLine(raw.slice(0, raw.length - nl.length));
-    const box = /^(?:\[([^\[\]［］\r\n]+)\]|［([^\[\]［］\r\n]+)］)$/.exec(trimmed);
-    const inner = box ? (box[1] ?? box[2] ?? '') : '';
+    const inner = typeof unwrapBalancedBracketHeader === 'function'
+      ? (unwrapBalancedBracketHeader(trimmed) || '')
+      : ((/^(?:\[([^\[\]［］\r\n]+)\]|［([^\[\]［］\r\n]+)］)$/.exec(trimmed) || [])[1] || (/^(?:\[([^\[\]［］\r\n]+)\]|［([^\[\]［］\r\n]+)］)$/.exec(trimmed) || [])[2] || '');
     if (!inner || !/[|｜]/.test(inner)) return null;
     const fields = inner.split(/[|｜]/).map((v) => v.trim());
     if (fields.length < 2) return null;
