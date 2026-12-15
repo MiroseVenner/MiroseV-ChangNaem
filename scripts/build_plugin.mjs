@@ -7,7 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 
-const VERSION = '0.9.6';
+const VERSION = '0.9.7';
 const PLUGIN_FILENAME = `창냄_베타_테스트_플러그인_v${VERSION}.js`;
 const AUTO_UPDATE_FILENAME = 'cnui.js';
 const SPLIT_LORE_SPECS = [

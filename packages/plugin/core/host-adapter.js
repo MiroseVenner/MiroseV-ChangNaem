@@ -112,6 +112,8 @@
       dbWrite:false,
       mainDom:false,
       replacer:false,
+      inlay:false,
+      sendChat:false,
       db:null,
       denied:[]
     };
@@ -152,14 +154,50 @@
           res.denied.push('DB 쓰기');
           if(requireDbWrite)throw new Error(purpose+' 중단: RisuAI의 dbWrite 권한을 승인하지 않았습니다. 다른 경로로 재시도하지 않습니다.');
         }
-      }else if(activeHost().kind==='pocketrisu'&&typeof API.setDatabaseLite==='function'){
-        res.dbWrite=true;
+
+        let inlayOk=false;
+        try{
+          inlayOk=Boolean(await API.requestPluginPermission('inlay'));
+        }catch{
+          inlayOk=false;
+        }
+        if(inlayOk){
+          cnuiGrantedPerms.add('inlay');
+          res.inlay=true;
+        }else{
+          cnuiGrantedPerms.delete('inlay');
+          res.inlay=false;
+          res.denied.push('삽화 인레이(inlay)');
+        }
+
+        let sendChatOk=false;
+        try{
+          sendChatOk=Boolean(await API.requestPluginPermission('sendChat'));
+        }catch{
+          sendChatOk=false;
+        }
+        if(sendChatOk){
+          cnuiGrantedPerms.add('sendChat');
+          res.sendChat=true;
+        }else{
+          cnuiGrantedPerms.delete('sendChat');
+          res.sendChat=false;
+          res.denied.push('내장 보조 AI(sendChat)');
+        }
       }else{
-        res.denied.push('DB 쓰기');
-        if(requireDbWrite)throw new Error(purpose+' 중단: requestPluginPermission("dbWrite") API를 사용할 수 없습니다.');
+        if(activeHost().kind==='pocketrisu'&&typeof API.setDatabaseLite==='function'){
+          res.dbWrite=true;
+        }else{
+          res.denied.push('DB 쓰기');
+          if(requireDbWrite)throw new Error(purpose+' 중단: requestPluginPermission("dbWrite") API를 사용할 수 없습니다.');
+        }
+        res.inlay=typeof API.createInlay==='function';
+        res.sendChat=typeof API.requestChatData==='function';
       }
     };
-    const needHide=cnuiSettingsModalOpen&&(forceHide||(typeof API.requestPluginPermission==='function'&&!cnuiGrantedPerms.has('dbWrite')));
+    const missingPerm=typeof API.requestPluginPermission==='function'
+      &&(!cnuiGrantedPerms.has('dbWrite')||!cnuiGrantedPerms.has('inlay')||!cnuiGrantedPerms.has('sendChat'));
+    const needHide=cnuiSettingsModalOpen&&(forceHide||missingPerm);
     if(needHide)await withContainerHiddenForPermission(run);
     else await run();
     return res;

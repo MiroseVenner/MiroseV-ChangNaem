@@ -286,8 +286,9 @@
 
 1. 플러그인 활성화 및 선택 설정 저장
 2. 디자인 CSS 자동 적용 (새로고침 없는 런타임 주입 우선, 차단 시 customCSS 안전 저장)
-3. 창냄 v${VERSION} 로어북 자동 설치 (기존 로어북이 있으면 버전을 확인해 중복 없이 동기화)</div>
-          <p class="cn-hint">RisuAI에서는 DB 쓰기 권한 확인창이 뜰 수 있습니다. 기존 사용자 CSS와 타 모듈은 안전하게 보존됩니다.</p>
+3. 창냄 v${VERSION} 4모듈 분할 로어북 자동 설치 및 동기화</div>
+          ${loreModuleGuideCalloutMarkup()}
+          <p class="cn-hint">RisuAI에서는 DB 쓰기·인레이·보조 AI 등 권한 확인창이 뜰 수 있습니다. 기존 사용자 CSS와 타 모듈은 안전하게 보존됩니다.</p>
         </section>
         <div id="wizard-feedback" class="cn-status-box" role="status" aria-live="polite" hidden></div>
       </div>
@@ -418,28 +419,47 @@
     return '';
   }
 
+  function loreModuleGuideCalloutMarkup(variant=''){
+    const cls=variant==='warn'?'cn-lore-callout warn':'cn-lore-callout';
+    return `<div class="${cls}" role="note" aria-label="창냄 로어북 및 모듈 관리 안내">
+      <div class="cn-lore-callout-title">📚 창냄 로어북 · 4모듈 자동 관리 안내</div>
+      <ul class="cn-lore-callout-list">
+        <li><strong>4모듈 분할 자동 설치·켜기:</strong> <b>문법(S)</b> · <b>분위기(R)</b> · <b>삽화(NAI)</b> 3개 로어북과 별도 <b>이미지 보관함</b>으로 자동 관리되며, 플러그인 ON/OFF에 맞춰 자동으로 켜지고 꺼집니다.</li>
+        <li><strong>부팅 시 신버전 자동 덮어씌우기 (편집 보호):</strong> 새 버전이 감지되면 수정하지 않은 기본 항목은 자동으로 최신 덮어씌우기되며, 사용자가 직접 수정한 항목·추가 항목은 안전하게 보존됩니다.</li>
+        <li><strong>구 통합 레거시 모듈 처리:</strong> 기존 구 통합 로어북은 자동 OFF 후 <code>창냄 레거시 모듈(사용자가 수정한적 없다면 삭제해도 됩니다)</code>로 이름이 바뀝니다. 직접 수정한 적이 없다면 RisuAI/PocketRisu 모듈 목록에서 삭제하셔도 안전합니다.</li>
+      </ul>
+    </div>`;
+  }
+
   function versionManualMarkup(){
     return `<div class="cn-submodal-backdrop" id="cnui-manual-modal" hidden><div class="cn-submodal" role="dialog" aria-modal="true" aria-labelledby="cnui-manual-title" tabindex="-1">
       <header class="cn-submodal-head">
         <div>
           <h2 id="cnui-manual-title">창냄 v${VERSION} 베타 · 변경 사항 및 사용 설명서</h2>
-          <div class="cn-hint">v0.1.9.3 → v${VERSION} 누적 13개 버전 요약 · by ${BRAND_NAME}</div>
+          <div class="cn-hint">v0.9.0 → v${VERSION} 베타 업데이트 상세 · by ${BRAND_NAME}</div>
         </div>
         <button class="cn-sp-outline-btn sm" id="manual-close-top" type="button">닫기 ✕</button>
       </header>
       <div class="cn-submodal-body">
-        <div class="cn-guide" style="border-color:rgba(245,158,11,.55);background:rgba(245,158,11,.10)"><strong>✨ v${VERSION} — PocketRisu 모바일 설정창 레이아웃 전면 개선</strong>
-• <strong>모바일 헤더 겹침·배지 깨짐 수정:</strong> 좁은 화면(680px 이하)에서 제목·설명 영역과 우측 액션 버튼(새로고침·설명서·간편 마법사·닫기)이 세로로 깔끔하게 분리되고, 버전 배지(<code>v${VERSION} · by ${BRAND_NAME}</code>)가 1줄로 유지됩니다.
-• <strong>모바일 뷰포트·세이프에어리어·WebKit 보정:</strong> 플러그인 설정 iframe에 모바일 뷰포트 메타와 상·하단 세이프에어리어 여백을 적용하고, iOS/Android WebView 세로 적층 시 입력칸·셀렉트·NAI 카드·서브모달의 넘침 및 축소 버그를 해소했습니다.
-• <strong>세로 이미지 가로 크롭·높이 제한 해제:</strong> 채팅창 내 세로로 긴 삽화(<code>portrait</code>/<code>tall</code>)가 가로 비율(3:2)이나 최대 높이(480/540px)에 잘리지 않고 원본 비율 전체가 출력되도록 개선했습니다.
-• <strong>v0.9.5 핵심 기능 유지:</strong> Danbooru/V5 태거 · 심즈4 의상 슬롯(8종 기본 + 커스텀) · 4모듈 분할 로어북(문법/분위기/삽화 + 이미지 보관함) · 3단 삽화 이미지 스튜디오.</div>
-        <div class="cn-guide"><strong>v0.1.9.3 → v${VERSION} 베타 누적 변경 요약 (v0.3.0 → v0.4.0 → v0.4.5 → v0.5.0 → v0.5.5 → v0.6.0 → v0.7.0 → v0.9.0 → v0.9.1 → v0.9.2 → v0.9.3 → v0.9.4 → v0.9.5 → v${VERSION})</strong>
-• <strong>NovelAI V5 / V4.5 삽화 생성 엔진 (v0.7.0~v${VERSION}, 기본 OFF · Zero-Cost)</strong>: 19개 플랫폼 <b>[🖼장면:]</b>·<b>[🖼방송화면:]</b>·<b>[🖼짤방:]</b>·<b>[🖼사진:]</b>·<b>[🖼배경:]</b> 및 단독 산문 <b>[🖼삽화:]</b> 슬롯 자동 렌더링, 기존 <b>[장면:]</b>·<b>[사진:]</b>·<b>[짤방:]</b> 태그 자동 삽화 변환 옵션, SafeElement 실시간 페인팅 &amp; 보관함 즉시 복원, 로어북 #328~#330 원클릭 동기화 진단, 다중 API 키 라운드로빈, 내장 14종 그림체 + NAIA <code>.json</code> 프리셋, 랜덤 그림체 그룹·플랫폼별 매트릭스, 봇별 캐릭터 &amp; V5 Reference, 7종 보조 LLM, 생성 로그·갤러리 뷰어.
-• <strong>베타 전환 · 설정 창 개편 · 초기 권한 (v${VERSION})</strong>: 1줄 플러그인 메뉴(창냄) + 상태 알약 배지, RisuPotify 스타일 단일 컬럼 설정 창 &amp; 4종 화면 테마(리스포티파이·장미서재·백합정원·블랙앤화이트), 설치·업데이트 시 초기 4종 권한 일괄 요청(DB 읽기·화면 DOM 제어·채팅 스크립트 훅·DB 쓰기), 네이티브 자동 업데이트(<code>dist/cnui.js</code>).
+        <div class="cn-guide" style="border-color:rgba(245,158,11,.55);background:rgba(245,158,11,.10)"><strong>✨ 베타 최근 업데이트 상세 (v0.9.0 → v${VERSION})</strong>
+• <strong>v0.9.7:</strong> 초기 권한 6종 통합 획득(<code>inlay</code>·<code>sendChat</code> 포함), 부팅 시 미수정 로어북 신버전 자동 덮어씌우기(사용자 편집 보호), 레거시 통합 모듈 자동 개명(<code>창냄 레거시 모듈(사용자가 수정한적 없다면 삭제해도 됩니다)</code>), 로어북/모듈 안내 강화, <code>v0.9.0~v0.9.7</code> 변경 이력 분리.
+• <strong>v0.9.6:</strong> PocketRisu 모바일 설정창 헤더·배지·뷰포트·세이프에어리어 개선 및 세로 이미지 가로 크롭·높이 제한 해제(원본 비율 전체 출력).
+• <strong>v0.9.5:</strong> Danbooru/V5 정밀 태거, 심즈4 의상 슬롯(8종+커스텀), 4모듈 분할 로어북(문법/분위기/삽화 + 이미지 보관함), 3단 삽화 이미지 스튜디오.
+• <strong>v0.9.4:</strong> <code>createInlay</code> 0-IPC 즉시 렌더링, 3중 영구 복원, 실시간 슬롯 상태 표시, 디시 <code>[념글]</code>·디스코드 <code>[🖼사진:]</code> 파서 핫픽스.
+• <strong>v0.9.3:</strong> 플러그인 ON/OFF 연동 로어북 자동 활성화·RisuAI 캐시 갱신·PocketRisu DB 영구 동의.
+• <strong>v0.9.0~v0.9.2:</strong> 베타 전환, RisuPotify 설정창 &amp; 4종 화면 테마(리스포티파이·장미서재·백합정원·블랙앤화이트), 네이티브 자동 업데이트(<code>dist/cnui.js</code>), 기존 <code>[장면:]</code>/<code>[사진:]</code> 태그 자동 삽화 변환.</div>
+        ${loreModuleGuideCalloutMarkup()}
+        <details class="cn-details">
+          <summary>이전 누적 변경 요약 (v0.1.9.3 → v0.7.0)</summary>
+          <div class="cn-details-body">
+            <div class="cn-guide"><strong>v0.1.9.3 → v0.7.0 누적 변경 요약 (v0.3.0 → v0.4.0 → v0.4.5 → v0.5.0 → v0.5.5 → v0.6.0 → v0.7.0)</strong>
+• <strong>NovelAI V5 / V4.5 삽화 생성 엔진 도입 (v0.7.0, 기본 OFF · Zero-Cost)</strong>: 19개 플랫폼 <b>[🖼장면:]</b>·<b>[🖼방송화면:]</b>·<b>[🖼짤방:]</b>·<b>[🖼사진:]</b>·<b>[🖼배경:]</b> 및 단독 산문 <b>[🖼삽화:]</b> 슬롯 자동 렌더링, 다중 API 키 라운드로빈, 내장 14종 그림체 + NAIA <code>.json</code> 프리셋, 랜덤 그림체 그룹·플랫폼별 매트릭스, 봇별 캐릭터 &amp; V5 Reference, 7종 보조 LLM, 생성 로그·갤러리 뷰어.
 • <strong>휴대폰 4기종 프레임 · 모바일 일상 · 숏폼 (v0.3.0)</strong>: 4기종 PNG 휴대폰 베젤(<code>|최신아이폰</code>·<code>|구형아이폰</code>·<code>|최신갤럭시</code>·<code>|구형갤럭시</code>), 모바일 일상 4종(잠금·전화·은행·메모/지도/배달), 숏폼 4종(유튜브 쇼츠·틱톡·치지직/숲 클립).
 • <strong>모바일/PC 듀얼 뷰 &amp; 외부 프레임 4종 (v0.4.0~v0.5.5)</strong>: <code>|모바일</code>/<code>|PC</code>, <code>|PC브라우저</code>·<code>|윈도우창</code>·<code>|맥창</code>·<code>|토르브라우저</code>, 휴대폰 4기종 실비율 고정·내부 스크롤.
 • <strong>플랫폼 대확장 (v0.3.0~v0.6.0, 로어북 194 → 330개 / S 169 · R 161)</strong>: 국내 커뮤니티 8종·당근 3종·쇼핑 3종 / 팬덤·SNS·블로그·이메일 3종·다크웹 <code>.onion</code> 3종 / 나무위키·뉴스·검색/지식iN·스팀·웹툰·OTT·잡플래닛 / 슬랙·노션·GitHub·OS 팝업·터미널·AI 4종 / 화상통화·음원·주식/코인 순수 CSS 차트·CCTV·TV 속보·의료 EMR·탑승권/티켓/신분증/재난문자·탐색기/엑셀/PDF·e스포츠·데이팅·학사 + 글로벌/JP 프리셋 8종.
 • <strong>Zero-Lag 경량화 &amp; 안정화 (v0.3.0~v0.7.0)</strong>: 2트랙 드래프트 UI, 활성 플랫폼 동적 CSS 조립(<code>fullCssCompat</code>), 교차 렌더러·<code>&lt;!--bs--&gt;</code>·마크다운·비너스 병행 허용·로어북 답글 오출력 방지, 공식 RisuAI / PocketRisu 전용 지원.</div>
+          </div>
+        </details>
         <div class="cn-field">
           <label>빠른 문법 요약 (NovelAI 삽화 슬롯 &amp; 최신 플랫폼 예시)</label>
           <pre class="cn-log-box">[치지직|심야 잡담 방송|스트리머=미로즈|시청자=3,420|PC브라우저]
@@ -651,6 +671,7 @@
               </div>
               <div id="scanstatus" class="cn-status-box" aria-live="polite">CSS 상태 확인 중...</div>
               <div id="lorestatus" class="cn-status-box" aria-live="polite">${esc(loreSyncState)}</div>
+              ${loreModuleGuideCalloutMarkup()}
               <div id="general-split-lore-chips" class="cn-split-lore-bar" aria-live="polite"></div>
             </div>
           </div>
@@ -783,7 +804,7 @@
               ${settingsToggle('atmosphere','플랫폼별 현실성 보강(R)','지정한 플랫폼에 추가 분위기 로어북을 적용합니다.',config.atmosphere)}
               <div class="cn-divider"></div>
               <div class="cn-row">
-                <button class="cn-sp-outline-btn" type="button" id="check-all-perms">권한 4종 확인</button>
+                <button class="cn-sp-outline-btn" type="button" id="check-all-perms">권한 6종 확인 (삽화 포함)</button>
                 <button class="cn-sp-outline-btn" type="button" id="loresync">내부 S/R 항목만 동기화 ↻</button>
                 <button type="button" class="cn-sp-outline-btn danger" id="resetsettings">설정 초기화</button>
               </div>
@@ -794,6 +815,7 @@
             <details class="cn-details" id="adv-lore-viewer">
               <summary>2. 로어북 내용 확인 뷰어 & PocketRisu 진단</summary>
               <div class="cn-details-body">
+                ${loreModuleGuideCalloutMarkup()}
                 <p class="cn-hint">PocketRisu·RisuAI에 설치된 창냄 3분할 로어북(문법·분위기·삽화)의 실제 본문·키워드·활성 상태(<code>@@dont_activate</code>)를 직접 조회합니다.</p>
                 <div id="adv-split-lore-chips" class="cn-split-lore-bar"></div>
                 <div id="lore-diag-box" class="cn-status-box">로어북 정보를 불러오는 중입니다...</div>
@@ -948,8 +970,7 @@
       const legacy=res.legacyUnified||res.legacy||null;
       const legacyExists=Boolean(legacy&&(legacy.present||legacy.installed||legacy.exists||legacy.count>0));
       if(legacyExists){
-        const legacyOn=Boolean(legacy.enabled||legacy.active);
-        chips.push(`<span class="cn-split-lore-chip" data-state="${legacyOn?'warn':'muted'}">${legacyOn?'구 통합 로어북 활성(자동 OFF 예정)':'구 통합 로어북 백업 보관 중'}</span>`);
+        chips.push(`<span class="cn-split-lore-chip" data-state="warn">⚠ 구 통합 모듈 감지됨 · ‘창냄 레거시 모듈(사용자가 수정한적 없다면 삭제해도 됩니다)’ (수정 이력 없으면 삭제 권장)</span>`);
       }
       el.innerHTML=chips.join('');
     }
@@ -2545,9 +2566,9 @@
     if($('check-all-perms'))$('check-all-perms').onclick=async()=>{
       const btn=$('check-all-perms');btn.disabled=true;
       try{
-        const permRes=await requestAllCnuiPermissions('권한 4종 사전 확인',{requireDbWrite:false,forceHide:true});
-        const summary=`DB 읽기:${permRes.dbRead?'허용':'거부'} · 화면 제어:${permRes.mainDom?'허용':'거부'} · 스크립트 훅:${permRes.replacer?'허용':'거부'} · DB 쓰기:${permRes.dbWrite?'허용':'거부'}`;
-        msg(permRes.denied.length?`권한 확인 완료 (일부 미허용: ${permRes.denied.join(', ')}) — ${summary}`:`권한 4종 모두 허용됨 — ${summary}`);
+        const permRes=await requestAllCnuiPermissions('권한 6종 사전 확인',{requireDbWrite:false,forceHide:true});
+        const summary=`DB 읽기:${permRes.dbRead?'허용':'거부'} · 화면 제어:${permRes.mainDom?'허용':'거부'} · 스크립트 훅:${permRes.replacer?'허용':'거부'} · DB 쓰기:${permRes.dbWrite?'허용':'거부'} · 삽화 인레이:${permRes.inlay?'허용':'거부'} · 내장 보조 AI:${permRes.sendChat?'허용':'거부'}`;
+        msg(permRes.denied.length?`권한 확인 완료 (일부 미허용: ${permRes.denied.join(', ')}) — ${summary}`:`권한 6종 모두 허용됨 — ${summary}`);
         await scanQuickStatus();
       }catch(error){msg('권한 확인 실패: '+(error?.message||String(error)));}
       finally{btn.disabled=false;}

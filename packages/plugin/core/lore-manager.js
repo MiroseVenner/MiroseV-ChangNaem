@@ -1,8 +1,9 @@
   const CATALOG_NAMESPACE = 'icui124_lore_catalog';
   const CNUI_LORE_MODULE_ID = 'cnui-lorebook-module-v1';
   const CNUI_LORE_NAMESPACE = 'cnui_lore_catalog';
-  const CNUI_LORE_VERSION = '0.9.6';
+  const CNUI_LORE_VERSION = '0.9.7';
   const CNUI_LORE_MARKS_KEY = 'cnui.loreModuleMarks.v1';
+  const CNUI_LEGACY_RENAME_LABEL = '창냄 레거시 모듈(사용자가 수정한적 없다면 삭제해도 됩니다)';
   const CNUI_LORE_COUNTS = {syntax:169,realism:161,total:330};
   const CNUI_LORE_PARTS = Object.freeze(['syntax','atmosphere','illust']);
   const CNUI_SPLIT_LORE_DEFS = Object.freeze({
@@ -187,14 +188,19 @@
     atmosphere: CNUI_EMBEDDED_LORE_ENTRIES.filter(e=>loreEntryPartKey(e)==='atmosphere'),
     illust: CNUI_EMBEDDED_LORE_ENTRIES.filter(e=>loreEntryPartKey(e)==='illust')
   });
+  const CNUI_SPLIT_CANONICAL_HASH = Object.freeze({
+    syntax: String(hash(JSON.stringify(CNUI_EMBEDDED_SPLIT_ENTRIES.syntax))),
+    atmosphere: String(hash(JSON.stringify(CNUI_EMBEDDED_SPLIT_ENTRIES.atmosphere))),
+    illust: String(hash(JSON.stringify(CNUI_EMBEDDED_SPLIT_ENTRIES.illust)))
+  });
 
   // v0.9.5 — Identify the 3 split lorebook modules (syntax / atmosphere / illust).
   // Never overlaps with legacy unified modules or the 4th module (cnui-image-vault-v1).
   function identifySplitLoreModule(module){
-    if(!module || typeof module!=='object')return {matched:false,part:'',via:'',version:''};
+    if(!module || typeof module!=='object')return {matched:false,part:'',via:'',version:'',digest:''};
     const entries=list(module.lorebook);
     if(!entries.length || list(module.regex).length || list(module.trigger).length || module.cjs)
-      return {matched:false,part:'',via:'',version:''};
+      return {matched:false,part:'',via:'',version:'',digest:''};
     const meta=parseLoreMetaTag(module.description);
     for(const part of CNUI_LORE_PARTS){
       const def=CNUI_SPLIT_LORE_DEFS[part];
@@ -208,9 +214,9 @@
       }else if(def.nameRe.test(String(module.name||''))){
         via='module-name';
       }
-      if(via)return {matched:true,part,via,version:detectLoreModuleVersion(module,meta)};
+      if(via)return {matched:true,part,via,version:detectLoreModuleVersion(module,meta),digest:meta?.digest||''};
     }
-    return {matched:false,part:'',via:'',version:''};
+    return {matched:false,part:'',via:'',version:'',digest:''};
   }
 
   // Multi-signal identification for legacy unified ChangNaem lorebook modules.
@@ -230,7 +236,7 @@
       via='description-meta';
     }else if(CNUI_KNOWN_LORE_IDS.has(String(module.id||''))){
       via='known-id';
-    }else if(/창냄\(ChangNaem\)\s*전용\s*로어북|인방\/커뮤\s*UI\s*v1\.2\.\d+\s*·\s*로어북/i.test(String(module.name||''))){
+    }else if(/창냄\(ChangNaem\)\s*전용\s*로어북|인방\/커뮤\s*UI\s*v1\.2\.\d+\s*·\s*로어북|창냄\s*레거시\s*모듈/i.test(String(module.name||''))){
       via='module-name';
     }else if(entries.length>=180 && (
       entries.some(e=>e?.icuiActivation && ['S','R'].includes(e.icuiActivation.kind)) ||
@@ -278,6 +284,11 @@
     for(const entry of entries){
       const rule=resolveEntryActivation(entry);
       const eid=entry?.id || CNUI_EMBEDDED_BY_COMMENT.get(String(entry?.comment||''))?.id;
+      if(!rule && !CNUI_EMBEDDED_BY_ID.has(entry?.id) && !CNUI_EMBEDDED_BY_COMMENT.has(String(entry?.comment||''))){
+        // Preserve user-added custom entries untouched
+        normalized.push(entry);
+        continue;
+      }
       if(!rule||!['S','R'].includes(rule.kind)||typeof rule.key!=='string'||!rule.key||
          typeof rule.alwaysActive!=='boolean'||!eid||seen.has(eid)||
          !Array.isArray(rule.scopes)||!rule.scopes.length||!rule.scopes.every(paths=>
@@ -433,8 +444,9 @@
     const customLore=cnuiCustomLoreSupplement();
     const firstSyntaxIndex=entries.findIndex((entry,i)=>selection.selected[i]&&resolveEntryActivation(entry)?.kind==='S'&&!isNaiLoreEntry(entry));
     const lorebook=entries.map((entry,i)=>{
-      const active=selection.selected[i];
       const rule=resolveEntryActivation(entry);
+      if(!rule)return entry;
+      const active=selection.selected[i];
       const storedBody=loreBodyWithoutCNUIDirective(entry);
       const migratingOldDisabled=entry.icuiEntryEnabled===undefined &&
         entry.icuiDisableDecoratorAdded===undefined && entry.key==='' &&
@@ -476,7 +488,20 @@
   function buildSplitLoreDescription(partKey, count){
     const def=CNUI_SPLIT_LORE_DEFS[partKey];
     const cnt=typeof count==='number'?count:CNUI_EMBEDDED_SPLIT_ENTRIES[partKey].length;
-    return `${def.name} by ${BRAND_NAME} (${def.summaryLabel} ${cnt}개)\n<!-- CNUI-LORE-META id=${def.id} part=${def.part} version=${CNUI_LORE_VERSION} count=${cnt} -->`;
+    return `${def.name} by ${BRAND_NAME} (${def.summaryLabel} ${cnt}개)\n<!-- CNUI-LORE-META id=${def.id} part=${def.part} version=${CNUI_LORE_VERSION} count=${cnt} digest=${CNUI_SPLIT_CANONICAL_HASH[partKey]} -->`;
+  }
+
+  function isEntryUserEdited(old, canonical){
+    const cleanFull=loreBodyWithoutCNUIDirectiveSafe(old);
+    const oldClean=cleanFull.split('\n[CNUI 알파 UI 문법:')[0].split('\n[CNUI 알파 가상 플랫폼 명칭:')[0];
+    const priorBase=typeof old.icuiBaseContent==='string'?old.icuiBaseContent:null;
+    const contentEdited=priorBase!==null && oldClean!==priorBase &&
+      !(typeof old.icuiLastRenderedHash==='number' && hash(cleanFull)===old.icuiLastRenderedHash);
+    const origKey=old.icuiActivation?.key ?? canonical?.key;
+    const keyEdited=Boolean(canonical && typeof old.key==='string' && old.key!=='' && old.key!==origKey && old.key!==canonical.key);
+    const origAlways=typeof old.icuiActivation?.alwaysActive==='boolean'?old.icuiActivation.alwaysActive:canonical?.alwaysActive;
+    const alwaysEdited=Boolean(canonical && typeof old.alwaysActive==='boolean' && old.alwaysActive!==origAlways && old.alwaysActive!==canonical.alwaysActive);
+    return {contentEdited,keyEdited,alwaysEdited,anyEdited:contentEdited||keyEdited||alwaysEdited,oldClean};
   }
 
   function extractUserEditedEntries(sourceModules){
@@ -585,7 +610,7 @@
     return db;
   }
 
-  async function writeLoreDb(before,next,{allowInstallNew=false,allowUpgradeMeta=false,userConfirmed=false,allowEnableToggle=null,allowDisableLegacy=null}={}) {
+  async function writeLoreDb(before,next,{allowInstallNew=false,allowUpgradeMeta=false,allowRenameLegacy=false,userConfirmed=false,allowEnableToggle=null,allowDisableLegacy=null}={}) {
     const allowedTop=(allowInstallNew||allowEnableToggle||allowDisableLegacy)?new Set(['modules','enabledModules']):new Set(['modules']);
     if(Object.keys(next).some(key=>!allowedTop.has(key)))
       throw new Error('로어북 전체 연결 변경 차단: 허용되지 않은 DB 키 수정 시도.');
@@ -622,8 +647,15 @@
         if(!a||!b||a.id!==b.id)
           throw new Error('로어북 모듈 ID 변경을 차단했습니다.');
         const splitA=identifySplitLoreModule(a),splitB=identifySplitLoreModule(b);
-        if(!splitA.matched || !splitB.matched || splitA.part!==splitB.part)
+        if(!splitA.matched || !splitB.matched || splitA.part!==splitB.part){
+          if(allowRenameLegacy && identifyChangNaemModule(a).matched && identifyChangNaemModule(b).matched && b.name===CNUI_LEGACY_RENAME_LABEL){
+            const legKeys=new Set([...Object.keys(a),...Object.keys(b)]);
+            if([...legKeys].some(key=>key!=='name'&&!equal(a[key],b[key])))
+              throw new Error('레거시 모듈 이름 변경 외 속성 수정은 차단했습니다.');
+            continue;
+          }
           throw new Error('창냄 분할 로어북 소유가 아닌 모듈 수정은 차단했습니다.');
+        }
         const allowedModKeys=allowUpgradeMeta
           ?new Set(['lorebook','name','description','namespace','icuiCatalog','icuiCatalogVersion'])
           :new Set(['lorebook']);
@@ -754,7 +786,7 @@
     return null;
   }
 
-  async function saveLoreMarks(desired, legacyRefs=[]){
+  async function saveLoreMarks(desired, legacyRefs=[], legacyRenamed=true){
     try{
       const payload={
         version: CNUI_LORE_VERSION,
@@ -763,7 +795,8 @@
           atmosphere: {hash:desired.hashes.atmosphere,active:desired.want.atmosphere,id:CNUI_SPLIT_LORE_DEFS.atmosphere.id},
           illust: {hash:desired.hashes.illust,active:desired.want.illust,id:CNUI_SPLIT_LORE_DEFS.illust.id}
         },
-        legacyRefs: [...new Set(legacyRefs.filter(Boolean))]
+        legacyRefs: [...new Set(legacyRefs.filter(Boolean))],
+        legacyRenamed: Boolean(legacyRenamed)
       };
       await API.pluginStorage.setItem(CNUI_LORE_MARKS_KEY,payload);
     }catch{}
@@ -797,25 +830,42 @@
 
   function upgradeSplitModuleInPlace(existingMod, partKey){
     const def=CNUI_SPLIT_LORE_DEFS[partKey];
-    const existingEntries=catalogActivation(existingMod);
-    const existingById=new Map(existingEntries.map(e=>[e.id,e]));
-    const existingByComment=new Map(existingEntries.map(e=>[String(e.comment||''),e]));
+    const existingEntries=list(existingMod.lorebook);
+    const existingById=new Map();
+    const existingByComment=new Map();
+    for(const e of existingEntries){
+      if(e?.id && !existingById.has(e.id))existingById.set(e.id,e);
+      const cm=String(e?.comment||'');
+      if(cm && !existingByComment.has(cm))existingByComment.set(cm,e);
+    }
+    const matchedOldSet=new Set();
+    let editedCount=0;
     const mergedRaw=CNUI_EMBEDDED_SPLIT_ENTRIES[partKey].map(canonical=>{
       const old=existingById.get(canonical.id) || existingByComment.get(String(canonical.comment||''));
-      if(!old)return {...canonical};
-      const cleanFull=loreBodyWithoutCNUIDirectiveSafe(old);
-      const oldClean=cleanFull.split('\n[CNUI 알파 UI 문법:')[0].split('\n[CNUI 알파 가상 플랫폼 명칭:')[0];
-      const priorBase=typeof old.icuiBaseContent==='string'?old.icuiBaseContent:null;
-      const userEdited=priorBase!==null && oldClean!==priorBase &&
-        !(typeof old.icuiLastRenderedHash==='number' && hash(cleanFull)===old.icuiLastRenderedHash);
+      if(!old)return {...canonical,icuiBaseContent:canonical.content};
+      matchedOldSet.add(old);
+      const ed=isEntryUserEdited(old,canonical);
+      if(!ed.anyEdited){
+        return {...canonical,icuiBaseContent:canonical.content};
+      }
+      editedCount+=1;
       return {
         ...canonical,
-        key: old.key || canonical.key,
-        alwaysActive: typeof old.alwaysActive==='boolean'?old.alwaysActive:canonical.alwaysActive,
-        content: userEdited?oldClean:canonical.content,
-        icuiBaseContent: userEdited?oldClean:canonical.content
+        key: ed.keyEdited?old.key:canonical.key,
+        alwaysActive: ed.alwaysEdited?old.alwaysActive:canonical.alwaysActive,
+        content: ed.contentEdited?ed.oldClean:canonical.content,
+        icuiBaseContent: ed.contentEdited?ed.oldClean:canonical.content
       };
     });
+    let customKept=0;
+    const canonicalIds=new Set(CNUI_EMBEDDED_SPLIT_ENTRIES[partKey].map(e=>e.id));
+    const canonicalComments=new Set(CNUI_EMBEDDED_SPLIT_ENTRIES[partKey].map(e=>String(e.comment||'')));
+    for(const old of existingEntries){
+      if(!old || matchedOldSet.has(old))continue;
+      if((old.id && canonicalIds.has(old.id)) || (old.comment && canonicalComments.has(String(old.comment))))continue;
+      mergedRaw.push({...old});
+      customKept+=1;
+    }
     const selection=selectActivation(mergedRaw);
     const upgradedBase={
       ...existingMod,
@@ -826,19 +876,30 @@
       icuiCatalogVersion: CNUI_LORE_VERSION,
       lorebook: mergedRaw
     };
-    return {module:updateCatalog(upgradedBase,mergedRaw,selection),selection};
+    return {
+      module: updateCatalog(upgradedBase,mergedRaw,selection),
+      selection,
+      editedCount,
+      customKept,
+      fullOverwrite: editedCount===0 && customKept===0
+    };
   }
 
-  function formatSplitStatusSummary(desired, {installedParts=[],upgradedParts=[],saved=false,bounced=false,fastPath=false,legacyDisabled=false,autoLabel='로어북 자동 관리'}={}){
+  function formatSplitStatusSummary(desired, {installedParts=[],upgradedParts=[],fullOverwrite=false,editedTotal=0,saved=false,bounced=false,fastPath=false,legacyDisabled=false,legacyRenamed=false,autoLabel='로어북 자동 관리'}={}){
     const sTxt=`문법(S) ${desired.want.syntax?`ON(${desired.activeCounts.syntax})`:'OFF'}`;
     const rTxt=`분위기(R) ${desired.want.atmosphere?`ON(${desired.activeCounts.atmosphere})`:'OFF'}`;
     const nTxt=`삽화(NAI) ${desired.want.illust?`ON(${desired.activeCounts.illust})`:'OFF'}`;
     let stateLabel='';
     if(installedParts.length)stateLabel=`v${CNUI_LORE_VERSION} 분할 설치(${installedParts.length}개)`;
-    else if(upgradedParts.length)stateLabel=`v${CNUI_LORE_VERSION} 업그레이드(${upgradedParts.length}개)`;
-    else if(saved||bounced)stateLabel=`v${CNUI_LORE_VERSION} 동기화 완료`;
+    else if(upgradedParts.length){
+      stateLabel=fullOverwrite
+        ?`v${CNUI_LORE_VERSION} 자동 덮어씌우기(${upgradedParts.length}개 · 미수정 최신화)`
+        :`v${CNUI_LORE_VERSION} 업그레이드(${upgradedParts.length}개 · 사용자 수정 ${editedTotal}건 보존)`;
+    }else if(saved||bounced)stateLabel=`v${CNUI_LORE_VERSION} 동기화 완료`;
     else stateLabel=`v${CNUI_LORE_VERSION} 최신 상태${fastPath?'(고속 확인)':''}`;
-    const legNote=legacyDisabled?' · 구 통합 로어북 OFF(백업 보존)':'';
+    const legNote=legacyRenamed
+      ?' · 구 통합 로어북 이름 변경·OFF'
+      :(legacyDisabled?' · 구 통합 로어북 OFF(백업 보존)':'');
     return `${autoLabel} · ${stateLabel}${legNote} · ${sTxt} / ${rTxt} / ${nTxt}`;
   }
 
@@ -855,7 +916,8 @@
     const legacyEdits=found.legacy.length?extractUserEditedEntries(found.legacy):null;
     const nextModules=[...list(db.modules)];
     const installedParts=[],upgradedParts=[],contentChangedParts=[];
-    let modulesChanged=false,allowInstallNew=false,allowUpgradeMeta=false;
+    let modulesChanged=false,allowInstallNew=false,allowUpgradeMeta=false,allowRenameLegacy=false;
+    let legacyRenamed=false,editedTotal=0,allFullOverwrite=true;
 
     for(const part of CNUI_LORE_PARTS){
       const existing=found[part][0]||null;
@@ -868,13 +930,18 @@
       }else{
         const {module:mod,info}=existing;
         const idx=nextModules.indexOf(mod);
-        if(compareVersions(info.version,CNUI_LORE_VERSION)<0){
-          const {module:upMod}=upgradeSplitModuleInPlace(mod,part);
-          nextModules[idx]=upMod;
+        const needsUpgrade=compareVersions(info.version,CNUI_LORE_VERSION)<0 ||
+          (info.digest && info.digest!==CNUI_SPLIT_CANONICAL_HASH[part]) ||
+          (!info.digest && compareVersions(info.version,CNUI_LORE_VERSION)<=0);
+        if(needsUpgrade){
+          const upRes=upgradeSplitModuleInPlace(mod,part);
+          nextModules[idx]=upRes.module;
           modulesChanged=true;
           allowUpgradeMeta=true;
           upgradedParts.push(part);
           contentChangedParts.push(part);
+          editedTotal+=upRes.editedCount+upRes.customKept;
+          if(!upRes.fullOverwrite)allFullOverwrite=false;
         }else{
           const entries=catalogActivation(mod);
           const sel=selectActivation(entries);
@@ -893,6 +960,15 @@
     const legacyRefSet=new Set();
     for(const {module:legMod} of found.legacy){
       for(const r of loreModuleRefs(legMod))legacyRefSet.add(r);
+      if(legMod.name!==CNUI_LEGACY_RENAME_LABEL){
+        const legIdx=nextModules.indexOf(legMod);
+        if(legIdx>=0){
+          nextModules[legIdx]={...legMod,name:CNUI_LEGACY_RENAME_LABEL};
+          modulesChanged=true;
+          allowRenameLegacy=true;
+          legacyRenamed=true;
+        }
+      }
     }
     let legacyDisabled=false;
     if(legacyRefSet.size && nextEnabled.some(id=>legacyRefSet.has(id))){
@@ -918,7 +994,7 @@
     if(modulesChanged)next.modules=nextModules;
     if(!equal(enabledNow,nextEnabled))next.enabledModules=nextEnabled;
     const saved=Object.keys(next).length
-      ?await writeLoreDb(db,next,{allowInstallNew,allowUpgradeMeta,userConfirmed,allowEnableToggle,allowDisableLegacy:legacyRefSet.size?legacyRefSet:null})
+      ?await writeLoreDb(db,next,{allowInstallNew,allowUpgradeMeta,allowRenameLegacy,userConfirmed,allowEnableToggle,allowDisableLegacy:legacyRefSet.size?legacyRefSet:null})
       :false;
 
     const bounceRefs=[];
@@ -929,10 +1005,11 @@
       }
     }
     const bounced=bounceRefs.length?await bounceLoreModules(bounceRefs):false;
-    await saveLoreMarks(desired,[...legacyRefSet]);
+    await saveLoreMarks(desired,[...legacyRefSet],true);
 
     loreSyncState=formatSplitStatusSummary(desired,{
-      installedParts,upgradedParts,saved,bounced,legacyDisabled,
+      installedParts,upgradedParts,fullOverwrite:upgradedParts.length>0&&allFullOverwrite,editedTotal,
+      saved,bounced,legacyDisabled,legacyRenamed,
       autoLabel:enableGlobally?'로어북 분할 설치·동기화':'로어북 분할 설치'
     });
     const action=installedParts.length?'installed':upgradedParts.length?'upgraded':(saved||bounced)?'synced':'noop';
@@ -1007,7 +1084,7 @@
     // and enabledModules matches (with no legacy unified module still enabled), skip full modules read/write (0 DB writes).
     if(reason==='boot'||reason==='apply'){
       const savedMarks=await loadLoreMarks();
-      const marksMatch=Boolean(savedMarks && CNUI_LORE_PARTS.every(p=>
+      const marksMatch=Boolean(savedMarks && savedMarks.legacyRenamed===true && CNUI_LORE_PARTS.every(p=>
         savedMarks.parts?.[p]?.hash===desired.hashes[p] &&
         savedMarks.parts?.[p]?.active===desired.want[p]
       ));
@@ -1051,7 +1128,8 @@
     const legacyEdits=found.legacy.length?extractUserEditedEntries(found.legacy):null;
     const nextModules=[...list(db.modules)];
     const installedParts=[],upgradedParts=[],contentChangedParts=[];
-    let modulesChanged=false,allowInstallNew=false,allowUpgradeMeta=false;
+    let modulesChanged=false,allowInstallNew=false,allowUpgradeMeta=false,allowRenameLegacy=false;
+    let legacyRenamed=false,editedTotal=0,allFullOverwrite=true;
 
     if(config.enabled){
       for(const part of CNUI_LORE_PARTS){
@@ -1065,13 +1143,18 @@
         }else{
           const {module:mod,info}=existing;
           const idx=nextModules.indexOf(mod);
-          if(compareVersions(info.version,CNUI_LORE_VERSION)<0){
-            const {module:upMod}=upgradeSplitModuleInPlace(mod,part);
-            nextModules[idx]=upMod;
+          const needsUpgrade=compareVersions(info.version,CNUI_LORE_VERSION)<0 ||
+            (info.digest && info.digest!==CNUI_SPLIT_CANONICAL_HASH[part]) ||
+            (!info.digest && compareVersions(info.version,CNUI_LORE_VERSION)<=0);
+          if(needsUpgrade){
+            const upRes=upgradeSplitModuleInPlace(mod,part);
+            nextModules[idx]=upRes.module;
             modulesChanged=true;
             allowUpgradeMeta=true;
             upgradedParts.push(part);
             contentChangedParts.push(part);
+            editedTotal+=upRes.editedCount+upRes.customKept;
+            if(!upRes.fullOverwrite)allFullOverwrite=false;
           }else{
             const entries=catalogActivation(mod);
             const sel=selectActivation(entries);
@@ -1091,6 +1174,15 @@
     const legacyRefSet=new Set();
     for(const {module:legMod} of found.legacy){
       for(const r of loreModuleRefs(legMod))legacyRefSet.add(r);
+      if(legMod.name!==CNUI_LEGACY_RENAME_LABEL){
+        const legIdx=nextModules.indexOf(legMod);
+        if(legIdx>=0){
+          nextModules[legIdx]={...legMod,name:CNUI_LEGACY_RENAME_LABEL};
+          modulesChanged=true;
+          allowRenameLegacy=true;
+          legacyRenamed=true;
+        }
+      }
     }
     let legacyDisabled=false;
     if(legacyRefSet.size && nextEnabled.some(id=>legacyRefSet.has(id))){
@@ -1117,7 +1209,7 @@
 
     const saved=Object.keys(next).length
       ?await writeLoreDb(db,next,{
-        allowInstallNew,allowUpgradeMeta,userConfirmed:true,
+        allowInstallNew,allowUpgradeMeta,allowRenameLegacy,userConfirmed:true,
         allowEnableToggle,allowDisableLegacy:legacyRefSet.size?legacyRefSet:null
       })
       :false;
@@ -1133,9 +1225,9 @@
     const bounced=bounceRefs.length?await bounceLoreModules(bounceRefs):false;
 
     if(config.enabled){
-      await saveLoreMarks(desired,[...legacyRefSet]);
+      await saveLoreMarks(desired,[...legacyRefSet],true);
     }else{
-      await saveLoreMarks(desired,[...legacyRefSet]);
+      await saveLoreMarks(desired,[...legacyRefSet],true);
       const anyWasOn=CNUI_LORE_PARTS.some(p=>wasOn[p]);
       return {
         ok:true,action:anyWasOn?'disabled':'noop',
@@ -1146,7 +1238,10 @@
     return {
       ok:true,
       action:installedParts.length?'installed':upgradedParts.length?'upgraded':(saved||bounced)?'synced':'noop',
-      message:formatSplitStatusSummary(desired,{installedParts,upgradedParts,saved,bounced,legacyDisabled})
+      message:formatSplitStatusSummary(desired,{
+        installedParts,upgradedParts,fullOverwrite:upgradedParts.length>0&&allFullOverwrite,editedTotal,
+        saved,bounced,legacyDisabled,legacyRenamed
+      })
     };
   }
 

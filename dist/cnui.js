@@ -1,7 +1,7 @@
 //@name cnui
-//@display-name 창냄(ChangNaem) 베타 테스트 v0.9.6 by MiroseV
+//@display-name 창냄(ChangNaem) 베타 테스트 v0.9.7 by MiroseV
 //@api 3.0
-//@version 0.9.6
+//@version 0.9.7
 //@update-url https://raw.githubusercontent.com/MiroseVenner/MiroseV-ChangNaem/main/dist/cnui.js
 //@link https://github.com/MiroseVenner/MiroseV-ChangNaem MiroseV GitHub
 //@link https://github.com/MiroseVenner/ MiroseV
@@ -11,7 +11,7 @@
   'use strict';
   const API = typeof Risuai !== 'undefined' ? Risuai : (typeof risuai !== 'undefined' ? risuai : null);
   if (!API) { console.error('[CNUI beta] RisuAI Plugin API v3.0 not found'); return; }
-  const VERSION = '0.9.6';
+  const VERSION = '0.9.7';
   const STORAGE_RESET_EPOCH = '0.1.9.2';
   const BRAND_NAME = 'MiroseV';
   const BRAND_FULL_NAME = 'Mirose Venner, The Gardener of the Poisoned Labyrinth';
@@ -15267,6 +15267,8 @@
       dbWrite:false,
       mainDom:false,
       replacer:false,
+      inlay:false,
+      sendChat:false,
       db:null,
       denied:[]
     };
@@ -15307,14 +15309,50 @@
           res.denied.push('DB 쓰기');
           if(requireDbWrite)throw new Error(purpose+' 중단: RisuAI의 dbWrite 권한을 승인하지 않았습니다. 다른 경로로 재시도하지 않습니다.');
         }
-      }else if(activeHost().kind==='pocketrisu'&&typeof API.setDatabaseLite==='function'){
-        res.dbWrite=true;
+
+        let inlayOk=false;
+        try{
+          inlayOk=Boolean(await API.requestPluginPermission('inlay'));
+        }catch{
+          inlayOk=false;
+        }
+        if(inlayOk){
+          cnuiGrantedPerms.add('inlay');
+          res.inlay=true;
+        }else{
+          cnuiGrantedPerms.delete('inlay');
+          res.inlay=false;
+          res.denied.push('삽화 인레이(inlay)');
+        }
+
+        let sendChatOk=false;
+        try{
+          sendChatOk=Boolean(await API.requestPluginPermission('sendChat'));
+        }catch{
+          sendChatOk=false;
+        }
+        if(sendChatOk){
+          cnuiGrantedPerms.add('sendChat');
+          res.sendChat=true;
+        }else{
+          cnuiGrantedPerms.delete('sendChat');
+          res.sendChat=false;
+          res.denied.push('내장 보조 AI(sendChat)');
+        }
       }else{
-        res.denied.push('DB 쓰기');
-        if(requireDbWrite)throw new Error(purpose+' 중단: requestPluginPermission("dbWrite") API를 사용할 수 없습니다.');
+        if(activeHost().kind==='pocketrisu'&&typeof API.setDatabaseLite==='function'){
+          res.dbWrite=true;
+        }else{
+          res.denied.push('DB 쓰기');
+          if(requireDbWrite)throw new Error(purpose+' 중단: requestPluginPermission("dbWrite") API를 사용할 수 없습니다.');
+        }
+        res.inlay=typeof API.createInlay==='function';
+        res.sendChat=typeof API.requestChatData==='function';
       }
     };
-    const needHide=cnuiSettingsModalOpen&&(forceHide||(typeof API.requestPluginPermission==='function'&&!cnuiGrantedPerms.has('dbWrite')));
+    const missingPerm=typeof API.requestPluginPermission==='function'
+      &&(!cnuiGrantedPerms.has('dbWrite')||!cnuiGrantedPerms.has('inlay')||!cnuiGrantedPerms.has('sendChat'));
+    const needHide=cnuiSettingsModalOpen&&(forceHide||missingPerm);
     if(needHide)await withContainerHiddenForPermission(run);
     else await run();
     return res;
@@ -19797,8 +19835,9 @@
   const CATALOG_NAMESPACE = 'icui124_lore_catalog';
   const CNUI_LORE_MODULE_ID = 'cnui-lorebook-module-v1';
   const CNUI_LORE_NAMESPACE = 'cnui_lore_catalog';
-  const CNUI_LORE_VERSION = '0.9.6';
+  const CNUI_LORE_VERSION = '0.9.7';
   const CNUI_LORE_MARKS_KEY = 'cnui.loreModuleMarks.v1';
+  const CNUI_LEGACY_RENAME_LABEL = '창냄 레거시 모듈(사용자가 수정한적 없다면 삭제해도 됩니다)';
   const CNUI_LORE_COUNTS = {syntax:169,realism:161,total:330};
   const CNUI_LORE_PARTS = Object.freeze(['syntax','atmosphere','illust']);
   const CNUI_SPLIT_LORE_DEFS = Object.freeze({
@@ -19983,14 +20022,19 @@
     atmosphere: CNUI_EMBEDDED_LORE_ENTRIES.filter(e=>loreEntryPartKey(e)==='atmosphere'),
     illust: CNUI_EMBEDDED_LORE_ENTRIES.filter(e=>loreEntryPartKey(e)==='illust')
   });
+  const CNUI_SPLIT_CANONICAL_HASH = Object.freeze({
+    syntax: String(hash(JSON.stringify(CNUI_EMBEDDED_SPLIT_ENTRIES.syntax))),
+    atmosphere: String(hash(JSON.stringify(CNUI_EMBEDDED_SPLIT_ENTRIES.atmosphere))),
+    illust: String(hash(JSON.stringify(CNUI_EMBEDDED_SPLIT_ENTRIES.illust)))
+  });
 
   // v0.9.5 — Identify the 3 split lorebook modules (syntax / atmosphere / illust).
   // Never overlaps with legacy unified modules or the 4th module (cnui-image-vault-v1).
   function identifySplitLoreModule(module){
-    if(!module || typeof module!=='object')return {matched:false,part:'',via:'',version:''};
+    if(!module || typeof module!=='object')return {matched:false,part:'',via:'',version:'',digest:''};
     const entries=list(module.lorebook);
     if(!entries.length || list(module.regex).length || list(module.trigger).length || module.cjs)
-      return {matched:false,part:'',via:'',version:''};
+      return {matched:false,part:'',via:'',version:'',digest:''};
     const meta=parseLoreMetaTag(module.description);
     for(const part of CNUI_LORE_PARTS){
       const def=CNUI_SPLIT_LORE_DEFS[part];
@@ -20004,9 +20048,9 @@
       }else if(def.nameRe.test(String(module.name||''))){
         via='module-name';
       }
-      if(via)return {matched:true,part,via,version:detectLoreModuleVersion(module,meta)};
+      if(via)return {matched:true,part,via,version:detectLoreModuleVersion(module,meta),digest:meta?.digest||''};
     }
-    return {matched:false,part:'',via:'',version:''};
+    return {matched:false,part:'',via:'',version:'',digest:''};
   }
 
   // Multi-signal identification for legacy unified ChangNaem lorebook modules.
@@ -20026,7 +20070,7 @@
       via='description-meta';
     }else if(CNUI_KNOWN_LORE_IDS.has(String(module.id||''))){
       via='known-id';
-    }else if(/창냄\(ChangNaem\)\s*전용\s*로어북|인방\/커뮤\s*UI\s*v1\.2\.\d+\s*·\s*로어북/i.test(String(module.name||''))){
+    }else if(/창냄\(ChangNaem\)\s*전용\s*로어북|인방\/커뮤\s*UI\s*v1\.2\.\d+\s*·\s*로어북|창냄\s*레거시\s*모듈/i.test(String(module.name||''))){
       via='module-name';
     }else if(entries.length>=180 && (
       entries.some(e=>e?.icuiActivation && ['S','R'].includes(e.icuiActivation.kind)) ||
@@ -20074,6 +20118,11 @@
     for(const entry of entries){
       const rule=resolveEntryActivation(entry);
       const eid=entry?.id || CNUI_EMBEDDED_BY_COMMENT.get(String(entry?.comment||''))?.id;
+      if(!rule && !CNUI_EMBEDDED_BY_ID.has(entry?.id) && !CNUI_EMBEDDED_BY_COMMENT.has(String(entry?.comment||''))){
+        // Preserve user-added custom entries untouched
+        normalized.push(entry);
+        continue;
+      }
       if(!rule||!['S','R'].includes(rule.kind)||typeof rule.key!=='string'||!rule.key||
          typeof rule.alwaysActive!=='boolean'||!eid||seen.has(eid)||
          !Array.isArray(rule.scopes)||!rule.scopes.length||!rule.scopes.every(paths=>
@@ -20229,8 +20278,9 @@
     const customLore=cnuiCustomLoreSupplement();
     const firstSyntaxIndex=entries.findIndex((entry,i)=>selection.selected[i]&&resolveEntryActivation(entry)?.kind==='S'&&!isNaiLoreEntry(entry));
     const lorebook=entries.map((entry,i)=>{
-      const active=selection.selected[i];
       const rule=resolveEntryActivation(entry);
+      if(!rule)return entry;
+      const active=selection.selected[i];
       const storedBody=loreBodyWithoutCNUIDirective(entry);
       const migratingOldDisabled=entry.icuiEntryEnabled===undefined &&
         entry.icuiDisableDecoratorAdded===undefined && entry.key==='' &&
@@ -20272,7 +20322,20 @@
   function buildSplitLoreDescription(partKey, count){
     const def=CNUI_SPLIT_LORE_DEFS[partKey];
     const cnt=typeof count==='number'?count:CNUI_EMBEDDED_SPLIT_ENTRIES[partKey].length;
-    return `${def.name} by ${BRAND_NAME} (${def.summaryLabel} ${cnt}개)\n<!-- CNUI-LORE-META id=${def.id} part=${def.part} version=${CNUI_LORE_VERSION} count=${cnt} -->`;
+    return `${def.name} by ${BRAND_NAME} (${def.summaryLabel} ${cnt}개)\n<!-- CNUI-LORE-META id=${def.id} part=${def.part} version=${CNUI_LORE_VERSION} count=${cnt} digest=${CNUI_SPLIT_CANONICAL_HASH[partKey]} -->`;
+  }
+
+  function isEntryUserEdited(old, canonical){
+    const cleanFull=loreBodyWithoutCNUIDirectiveSafe(old);
+    const oldClean=cleanFull.split('\n[CNUI 알파 UI 문법:')[0].split('\n[CNUI 알파 가상 플랫폼 명칭:')[0];
+    const priorBase=typeof old.icuiBaseContent==='string'?old.icuiBaseContent:null;
+    const contentEdited=priorBase!==null && oldClean!==priorBase &&
+      !(typeof old.icuiLastRenderedHash==='number' && hash(cleanFull)===old.icuiLastRenderedHash);
+    const origKey=old.icuiActivation?.key ?? canonical?.key;
+    const keyEdited=Boolean(canonical && typeof old.key==='string' && old.key!=='' && old.key!==origKey && old.key!==canonical.key);
+    const origAlways=typeof old.icuiActivation?.alwaysActive==='boolean'?old.icuiActivation.alwaysActive:canonical?.alwaysActive;
+    const alwaysEdited=Boolean(canonical && typeof old.alwaysActive==='boolean' && old.alwaysActive!==origAlways && old.alwaysActive!==canonical.alwaysActive);
+    return {contentEdited,keyEdited,alwaysEdited,anyEdited:contentEdited||keyEdited||alwaysEdited,oldClean};
   }
 
   function extractUserEditedEntries(sourceModules){
@@ -20381,7 +20444,7 @@
     return db;
   }
 
-  async function writeLoreDb(before,next,{allowInstallNew=false,allowUpgradeMeta=false,userConfirmed=false,allowEnableToggle=null,allowDisableLegacy=null}={}) {
+  async function writeLoreDb(before,next,{allowInstallNew=false,allowUpgradeMeta=false,allowRenameLegacy=false,userConfirmed=false,allowEnableToggle=null,allowDisableLegacy=null}={}) {
     const allowedTop=(allowInstallNew||allowEnableToggle||allowDisableLegacy)?new Set(['modules','enabledModules']):new Set(['modules']);
     if(Object.keys(next).some(key=>!allowedTop.has(key)))
       throw new Error('로어북 전체 연결 변경 차단: 허용되지 않은 DB 키 수정 시도.');
@@ -20418,8 +20481,15 @@
         if(!a||!b||a.id!==b.id)
           throw new Error('로어북 모듈 ID 변경을 차단했습니다.');
         const splitA=identifySplitLoreModule(a),splitB=identifySplitLoreModule(b);
-        if(!splitA.matched || !splitB.matched || splitA.part!==splitB.part)
+        if(!splitA.matched || !splitB.matched || splitA.part!==splitB.part){
+          if(allowRenameLegacy && identifyChangNaemModule(a).matched && identifyChangNaemModule(b).matched && b.name===CNUI_LEGACY_RENAME_LABEL){
+            const legKeys=new Set([...Object.keys(a),...Object.keys(b)]);
+            if([...legKeys].some(key=>key!=='name'&&!equal(a[key],b[key])))
+              throw new Error('레거시 모듈 이름 변경 외 속성 수정은 차단했습니다.');
+            continue;
+          }
           throw new Error('창냄 분할 로어북 소유가 아닌 모듈 수정은 차단했습니다.');
+        }
         const allowedModKeys=allowUpgradeMeta
           ?new Set(['lorebook','name','description','namespace','icuiCatalog','icuiCatalogVersion'])
           :new Set(['lorebook']);
@@ -20550,7 +20620,7 @@
     return null;
   }
 
-  async function saveLoreMarks(desired, legacyRefs=[]){
+  async function saveLoreMarks(desired, legacyRefs=[], legacyRenamed=true){
     try{
       const payload={
         version: CNUI_LORE_VERSION,
@@ -20559,7 +20629,8 @@
           atmosphere: {hash:desired.hashes.atmosphere,active:desired.want.atmosphere,id:CNUI_SPLIT_LORE_DEFS.atmosphere.id},
           illust: {hash:desired.hashes.illust,active:desired.want.illust,id:CNUI_SPLIT_LORE_DEFS.illust.id}
         },
-        legacyRefs: [...new Set(legacyRefs.filter(Boolean))]
+        legacyRefs: [...new Set(legacyRefs.filter(Boolean))],
+        legacyRenamed: Boolean(legacyRenamed)
       };
       await API.pluginStorage.setItem(CNUI_LORE_MARKS_KEY,payload);
     }catch{}
@@ -20593,25 +20664,42 @@
 
   function upgradeSplitModuleInPlace(existingMod, partKey){
     const def=CNUI_SPLIT_LORE_DEFS[partKey];
-    const existingEntries=catalogActivation(existingMod);
-    const existingById=new Map(existingEntries.map(e=>[e.id,e]));
-    const existingByComment=new Map(existingEntries.map(e=>[String(e.comment||''),e]));
+    const existingEntries=list(existingMod.lorebook);
+    const existingById=new Map();
+    const existingByComment=new Map();
+    for(const e of existingEntries){
+      if(e?.id && !existingById.has(e.id))existingById.set(e.id,e);
+      const cm=String(e?.comment||'');
+      if(cm && !existingByComment.has(cm))existingByComment.set(cm,e);
+    }
+    const matchedOldSet=new Set();
+    let editedCount=0;
     const mergedRaw=CNUI_EMBEDDED_SPLIT_ENTRIES[partKey].map(canonical=>{
       const old=existingById.get(canonical.id) || existingByComment.get(String(canonical.comment||''));
-      if(!old)return {...canonical};
-      const cleanFull=loreBodyWithoutCNUIDirectiveSafe(old);
-      const oldClean=cleanFull.split('\n[CNUI 알파 UI 문법:')[0].split('\n[CNUI 알파 가상 플랫폼 명칭:')[0];
-      const priorBase=typeof old.icuiBaseContent==='string'?old.icuiBaseContent:null;
-      const userEdited=priorBase!==null && oldClean!==priorBase &&
-        !(typeof old.icuiLastRenderedHash==='number' && hash(cleanFull)===old.icuiLastRenderedHash);
+      if(!old)return {...canonical,icuiBaseContent:canonical.content};
+      matchedOldSet.add(old);
+      const ed=isEntryUserEdited(old,canonical);
+      if(!ed.anyEdited){
+        return {...canonical,icuiBaseContent:canonical.content};
+      }
+      editedCount+=1;
       return {
         ...canonical,
-        key: old.key || canonical.key,
-        alwaysActive: typeof old.alwaysActive==='boolean'?old.alwaysActive:canonical.alwaysActive,
-        content: userEdited?oldClean:canonical.content,
-        icuiBaseContent: userEdited?oldClean:canonical.content
+        key: ed.keyEdited?old.key:canonical.key,
+        alwaysActive: ed.alwaysEdited?old.alwaysActive:canonical.alwaysActive,
+        content: ed.contentEdited?ed.oldClean:canonical.content,
+        icuiBaseContent: ed.contentEdited?ed.oldClean:canonical.content
       };
     });
+    let customKept=0;
+    const canonicalIds=new Set(CNUI_EMBEDDED_SPLIT_ENTRIES[partKey].map(e=>e.id));
+    const canonicalComments=new Set(CNUI_EMBEDDED_SPLIT_ENTRIES[partKey].map(e=>String(e.comment||'')));
+    for(const old of existingEntries){
+      if(!old || matchedOldSet.has(old))continue;
+      if((old.id && canonicalIds.has(old.id)) || (old.comment && canonicalComments.has(String(old.comment))))continue;
+      mergedRaw.push({...old});
+      customKept+=1;
+    }
     const selection=selectActivation(mergedRaw);
     const upgradedBase={
       ...existingMod,
@@ -20622,19 +20710,30 @@
       icuiCatalogVersion: CNUI_LORE_VERSION,
       lorebook: mergedRaw
     };
-    return {module:updateCatalog(upgradedBase,mergedRaw,selection),selection};
+    return {
+      module: updateCatalog(upgradedBase,mergedRaw,selection),
+      selection,
+      editedCount,
+      customKept,
+      fullOverwrite: editedCount===0 && customKept===0
+    };
   }
 
-  function formatSplitStatusSummary(desired, {installedParts=[],upgradedParts=[],saved=false,bounced=false,fastPath=false,legacyDisabled=false,autoLabel='로어북 자동 관리'}={}){
+  function formatSplitStatusSummary(desired, {installedParts=[],upgradedParts=[],fullOverwrite=false,editedTotal=0,saved=false,bounced=false,fastPath=false,legacyDisabled=false,legacyRenamed=false,autoLabel='로어북 자동 관리'}={}){
     const sTxt=`문법(S) ${desired.want.syntax?`ON(${desired.activeCounts.syntax})`:'OFF'}`;
     const rTxt=`분위기(R) ${desired.want.atmosphere?`ON(${desired.activeCounts.atmosphere})`:'OFF'}`;
     const nTxt=`삽화(NAI) ${desired.want.illust?`ON(${desired.activeCounts.illust})`:'OFF'}`;
     let stateLabel='';
     if(installedParts.length)stateLabel=`v${CNUI_LORE_VERSION} 분할 설치(${installedParts.length}개)`;
-    else if(upgradedParts.length)stateLabel=`v${CNUI_LORE_VERSION} 업그레이드(${upgradedParts.length}개)`;
-    else if(saved||bounced)stateLabel=`v${CNUI_LORE_VERSION} 동기화 완료`;
+    else if(upgradedParts.length){
+      stateLabel=fullOverwrite
+        ?`v${CNUI_LORE_VERSION} 자동 덮어씌우기(${upgradedParts.length}개 · 미수정 최신화)`
+        :`v${CNUI_LORE_VERSION} 업그레이드(${upgradedParts.length}개 · 사용자 수정 ${editedTotal}건 보존)`;
+    }else if(saved||bounced)stateLabel=`v${CNUI_LORE_VERSION} 동기화 완료`;
     else stateLabel=`v${CNUI_LORE_VERSION} 최신 상태${fastPath?'(고속 확인)':''}`;
-    const legNote=legacyDisabled?' · 구 통합 로어북 OFF(백업 보존)':'';
+    const legNote=legacyRenamed
+      ?' · 구 통합 로어북 이름 변경·OFF'
+      :(legacyDisabled?' · 구 통합 로어북 OFF(백업 보존)':'');
     return `${autoLabel} · ${stateLabel}${legNote} · ${sTxt} / ${rTxt} / ${nTxt}`;
   }
 
@@ -20651,7 +20750,8 @@
     const legacyEdits=found.legacy.length?extractUserEditedEntries(found.legacy):null;
     const nextModules=[...list(db.modules)];
     const installedParts=[],upgradedParts=[],contentChangedParts=[];
-    let modulesChanged=false,allowInstallNew=false,allowUpgradeMeta=false;
+    let modulesChanged=false,allowInstallNew=false,allowUpgradeMeta=false,allowRenameLegacy=false;
+    let legacyRenamed=false,editedTotal=0,allFullOverwrite=true;
 
     for(const part of CNUI_LORE_PARTS){
       const existing=found[part][0]||null;
@@ -20664,13 +20764,18 @@
       }else{
         const {module:mod,info}=existing;
         const idx=nextModules.indexOf(mod);
-        if(compareVersions(info.version,CNUI_LORE_VERSION)<0){
-          const {module:upMod}=upgradeSplitModuleInPlace(mod,part);
-          nextModules[idx]=upMod;
+        const needsUpgrade=compareVersions(info.version,CNUI_LORE_VERSION)<0 ||
+          (info.digest && info.digest!==CNUI_SPLIT_CANONICAL_HASH[part]) ||
+          (!info.digest && compareVersions(info.version,CNUI_LORE_VERSION)<=0);
+        if(needsUpgrade){
+          const upRes=upgradeSplitModuleInPlace(mod,part);
+          nextModules[idx]=upRes.module;
           modulesChanged=true;
           allowUpgradeMeta=true;
           upgradedParts.push(part);
           contentChangedParts.push(part);
+          editedTotal+=upRes.editedCount+upRes.customKept;
+          if(!upRes.fullOverwrite)allFullOverwrite=false;
         }else{
           const entries=catalogActivation(mod);
           const sel=selectActivation(entries);
@@ -20689,6 +20794,15 @@
     const legacyRefSet=new Set();
     for(const {module:legMod} of found.legacy){
       for(const r of loreModuleRefs(legMod))legacyRefSet.add(r);
+      if(legMod.name!==CNUI_LEGACY_RENAME_LABEL){
+        const legIdx=nextModules.indexOf(legMod);
+        if(legIdx>=0){
+          nextModules[legIdx]={...legMod,name:CNUI_LEGACY_RENAME_LABEL};
+          modulesChanged=true;
+          allowRenameLegacy=true;
+          legacyRenamed=true;
+        }
+      }
     }
     let legacyDisabled=false;
     if(legacyRefSet.size && nextEnabled.some(id=>legacyRefSet.has(id))){
@@ -20714,7 +20828,7 @@
     if(modulesChanged)next.modules=nextModules;
     if(!equal(enabledNow,nextEnabled))next.enabledModules=nextEnabled;
     const saved=Object.keys(next).length
-      ?await writeLoreDb(db,next,{allowInstallNew,allowUpgradeMeta,userConfirmed,allowEnableToggle,allowDisableLegacy:legacyRefSet.size?legacyRefSet:null})
+      ?await writeLoreDb(db,next,{allowInstallNew,allowUpgradeMeta,allowRenameLegacy,userConfirmed,allowEnableToggle,allowDisableLegacy:legacyRefSet.size?legacyRefSet:null})
       :false;
 
     const bounceRefs=[];
@@ -20725,10 +20839,11 @@
       }
     }
     const bounced=bounceRefs.length?await bounceLoreModules(bounceRefs):false;
-    await saveLoreMarks(desired,[...legacyRefSet]);
+    await saveLoreMarks(desired,[...legacyRefSet],true);
 
     loreSyncState=formatSplitStatusSummary(desired,{
-      installedParts,upgradedParts,saved,bounced,legacyDisabled,
+      installedParts,upgradedParts,fullOverwrite:upgradedParts.length>0&&allFullOverwrite,editedTotal,
+      saved,bounced,legacyDisabled,legacyRenamed,
       autoLabel:enableGlobally?'로어북 분할 설치·동기화':'로어북 분할 설치'
     });
     const action=installedParts.length?'installed':upgradedParts.length?'upgraded':(saved||bounced)?'synced':'noop';
@@ -20803,7 +20918,7 @@
     // and enabledModules matches (with no legacy unified module still enabled), skip full modules read/write (0 DB writes).
     if(reason==='boot'||reason==='apply'){
       const savedMarks=await loadLoreMarks();
-      const marksMatch=Boolean(savedMarks && CNUI_LORE_PARTS.every(p=>
+      const marksMatch=Boolean(savedMarks && savedMarks.legacyRenamed===true && CNUI_LORE_PARTS.every(p=>
         savedMarks.parts?.[p]?.hash===desired.hashes[p] &&
         savedMarks.parts?.[p]?.active===desired.want[p]
       ));
@@ -20847,7 +20962,8 @@
     const legacyEdits=found.legacy.length?extractUserEditedEntries(found.legacy):null;
     const nextModules=[...list(db.modules)];
     const installedParts=[],upgradedParts=[],contentChangedParts=[];
-    let modulesChanged=false,allowInstallNew=false,allowUpgradeMeta=false;
+    let modulesChanged=false,allowInstallNew=false,allowUpgradeMeta=false,allowRenameLegacy=false;
+    let legacyRenamed=false,editedTotal=0,allFullOverwrite=true;
 
     if(config.enabled){
       for(const part of CNUI_LORE_PARTS){
@@ -20861,13 +20977,18 @@
         }else{
           const {module:mod,info}=existing;
           const idx=nextModules.indexOf(mod);
-          if(compareVersions(info.version,CNUI_LORE_VERSION)<0){
-            const {module:upMod}=upgradeSplitModuleInPlace(mod,part);
-            nextModules[idx]=upMod;
+          const needsUpgrade=compareVersions(info.version,CNUI_LORE_VERSION)<0 ||
+            (info.digest && info.digest!==CNUI_SPLIT_CANONICAL_HASH[part]) ||
+            (!info.digest && compareVersions(info.version,CNUI_LORE_VERSION)<=0);
+          if(needsUpgrade){
+            const upRes=upgradeSplitModuleInPlace(mod,part);
+            nextModules[idx]=upRes.module;
             modulesChanged=true;
             allowUpgradeMeta=true;
             upgradedParts.push(part);
             contentChangedParts.push(part);
+            editedTotal+=upRes.editedCount+upRes.customKept;
+            if(!upRes.fullOverwrite)allFullOverwrite=false;
           }else{
             const entries=catalogActivation(mod);
             const sel=selectActivation(entries);
@@ -20887,6 +21008,15 @@
     const legacyRefSet=new Set();
     for(const {module:legMod} of found.legacy){
       for(const r of loreModuleRefs(legMod))legacyRefSet.add(r);
+      if(legMod.name!==CNUI_LEGACY_RENAME_LABEL){
+        const legIdx=nextModules.indexOf(legMod);
+        if(legIdx>=0){
+          nextModules[legIdx]={...legMod,name:CNUI_LEGACY_RENAME_LABEL};
+          modulesChanged=true;
+          allowRenameLegacy=true;
+          legacyRenamed=true;
+        }
+      }
     }
     let legacyDisabled=false;
     if(legacyRefSet.size && nextEnabled.some(id=>legacyRefSet.has(id))){
@@ -20913,7 +21043,7 @@
 
     const saved=Object.keys(next).length
       ?await writeLoreDb(db,next,{
-        allowInstallNew,allowUpgradeMeta,userConfirmed:true,
+        allowInstallNew,allowUpgradeMeta,allowRenameLegacy,userConfirmed:true,
         allowEnableToggle,allowDisableLegacy:legacyRefSet.size?legacyRefSet:null
       })
       :false;
@@ -20929,9 +21059,9 @@
     const bounced=bounceRefs.length?await bounceLoreModules(bounceRefs):false;
 
     if(config.enabled){
-      await saveLoreMarks(desired,[...legacyRefSet]);
+      await saveLoreMarks(desired,[...legacyRefSet],true);
     }else{
-      await saveLoreMarks(desired,[...legacyRefSet]);
+      await saveLoreMarks(desired,[...legacyRefSet],true);
       const anyWasOn=CNUI_LORE_PARTS.some(p=>wasOn[p]);
       return {
         ok:true,action:anyWasOn?'disabled':'noop',
@@ -20942,7 +21072,10 @@
     return {
       ok:true,
       action:installedParts.length?'installed':upgradedParts.length?'upgraded':(saved||bounced)?'synced':'noop',
-      message:formatSplitStatusSummary(desired,{installedParts,upgradedParts,saved,bounced,legacyDisabled})
+      message:formatSplitStatusSummary(desired,{
+        installedParts,upgradedParts,fullOverwrite:upgradedParts.length>0&&allFullOverwrite,editedTotal,
+        saved,bounced,legacyDisabled,legacyRenamed
+      })
     };
   }
 
@@ -22907,6 +23040,11 @@
     '.cn-split-lore-chip[data-state="good"]{background:var(--cn-ok-bg);border-color:var(--cn-ok-border);color:var(--cn-ok-text)}' +
     '.cn-split-lore-chip[data-state="warn"]{background:var(--cn-warn-bg);border-color:var(--cn-warn-border);color:var(--cn-warn-text)}' +
     '.cn-split-lore-chip[data-state="bad"]{background:var(--cn-danger-bg);border-color:var(--cn-danger-border);color:var(--cn-danger-text)}' +
+    '.cn-lore-callout{background:var(--cn-ok-bg);border:1px solid var(--cn-ok-border);border-left:4px solid var(--cn-accent-bright);border-radius:10px;padding:12px 14px;color:var(--cn-ok-text);display:flex;flex-direction:column;gap:6px;font-size:12.5px;line-height:1.55;word-break:keep-all}' +
+    '.cn-lore-callout.warn{background:var(--cn-warn-bg);border-color:var(--cn-warn-border);border-left-color:var(--cn-warn);color:var(--cn-warn-text)}' +
+    '.cn-lore-callout-title{font-size:13px;font-weight:800;line-height:1.35;color:var(--cn-text)}' +
+    '.cn-lore-callout-list{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}' +
+    '.cn-lore-callout-list li{margin:0}' +
     '.cn-nai-log-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}' +
     '.cn-nai-log-card{border:1px solid var(--cn-border);border-radius:10px;background:var(--cn-surface-alt);overflow:hidden;display:flex;flex-direction:column}' +
     '.cn-nai-log-thumb{width:100%;aspect-ratio:16/10;background:var(--cn-bg);display:grid;place-items:center;overflow:hidden}' +
@@ -22942,7 +23080,7 @@
     '.cn-step[data-step-state="done"]{background:var(--cn-ok-bg);border-color:var(--cn-ok-border);color:var(--cn-ok-text)}' +
     '.cn-host-choice-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}' +
     '.cn-log-box{width:100%;max-height:240px;overflow-y:auto;margin:0;padding:12px 14px;border-radius:10px;border:1px solid var(--cn-border);background:var(--cn-bg);color:var(--cn-text-sub);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:break-word}' +
-    '@media (max-width:680px){.cn-sp-shell{gap:16px}.cn-sp-header{flex-direction:column;align-items:stretch;gap:12px}.cn-sp-title-wrap{flex:none;width:100%;gap:10px}.cn-crest{width:34px;height:34px}.cn-sp-title-wrap h1{font-size:20px;line-height:1.25}.cn-sp-title-sub{font-size:12.5px;margin-top:4px}.cn-sp-header-actions{width:100%;justify-content:flex-start;gap:6px}.cn-sp-header-actions .cn-sp-outline-btn{min-height:36px;padding:6px 11px;font-size:12px}.cn-sp-header-actions #close{margin-left:auto}.cn-sp-tabs{gap:6px;padding-bottom:12px}.cn-sp-tabs .cn-btn{min-height:36px;padding:7px 12px;font-size:12.5px}.cn-sp-inset{padding:12px}.cn-details{padding:10px 12px}.cn-sp-sec-head{font-size:15px}.cn-sp-row{flex-direction:column;align-items:stretch;gap:8px}.cn-sp-row-text,.cn-sp-row>.cn-field{flex:none;width:100%}.cn-sp-row-ctrl{justify-content:flex-start;width:100%}.cn-sp-select{min-width:0;max-width:100%;width:100%}.cn-lore-search{flex:1 1 100%;min-width:0;width:100%}.cn-brand-url{min-width:0;flex:1 1 100%;width:100%}.cn-pending-bar{padding:10px 12px;gap:8px}.cn-pending-summary{min-width:0;flex:1 1 100%;font-size:12.5px}.cn-pending-actions{width:100%;justify-content:flex-end}.cn-status-bar,.cn-grid-2,.cn-grid-3,.cn-grid-4,.cn-custom-fields,.cn-css-diff-columns{grid-template-columns:1fr}.cn-css-diff-pane+.cn-css-diff-pane{border-left:0;border-top:1px solid var(--cn-border)}.cn-platform-line{grid-template-columns:1fr}.cn-platform-line>*{min-width:0}.cn-platform-flags{justify-content:flex-start}.cn-nai-item{padding:10px 11px}.cn-nai-subtabs{gap:6px;padding:5px}.cn-nai-subtab{flex:1 1 92px;font-size:12px;padding:7px 8px;min-height:36px;white-space:nowrap}.cn-gal-pane{padding:10px;gap:10px}.cn-gal-stage-view{padding:10px 38px;min-height:190px;max-height:none}.cn-gal-stage-view img{max-height:70vh;max-height:70dvh}.cn-gal-nav-btn{width:30px;height:38px;font-size:17px}.cn-gal-actions .cn-sp-outline-btn{min-height:34px;padding:5px 10px;font-size:12px}.cn-gal-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.cn-submodal{max-height:92vh;max-height:92dvh;border-radius:14px}.cn-submodal-head{padding:12px 14px}.cn-submodal-body{padding:12px 14px}.cn-submodal-foot{padding:10px 14px}.cn-steps{padding:10px 14px 0;gap:6px}.cn-step{font-size:11px;padding:6px 4px}}';
+    '@media (max-width:680px){.cn-lore-callout{padding:10px 12px;font-size:12px}.cn-lore-callout-list{padding-left:16px}.cn-sp-shell{gap:16px}.cn-sp-header{flex-direction:column;align-items:stretch;gap:12px}.cn-sp-title-wrap{flex:none;width:100%;gap:10px}.cn-crest{width:34px;height:34px}.cn-sp-title-wrap h1{font-size:20px;line-height:1.25}.cn-sp-title-sub{font-size:12.5px;margin-top:4px}.cn-sp-header-actions{width:100%;justify-content:flex-start;gap:6px}.cn-sp-header-actions .cn-sp-outline-btn{min-height:36px;padding:6px 11px;font-size:12px}.cn-sp-header-actions #close{margin-left:auto}.cn-sp-tabs{gap:6px;padding-bottom:12px}.cn-sp-tabs .cn-btn{min-height:36px;padding:7px 12px;font-size:12.5px}.cn-sp-inset{padding:12px}.cn-details{padding:10px 12px}.cn-sp-sec-head{font-size:15px}.cn-sp-row{flex-direction:column;align-items:stretch;gap:8px}.cn-sp-row-text,.cn-sp-row>.cn-field{flex:none;width:100%}.cn-sp-row-ctrl{justify-content:flex-start;width:100%}.cn-sp-select{min-width:0;max-width:100%;width:100%}.cn-lore-search{flex:1 1 100%;min-width:0;width:100%}.cn-brand-url{min-width:0;flex:1 1 100%;width:100%}.cn-pending-bar{padding:10px 12px;gap:8px}.cn-pending-summary{min-width:0;flex:1 1 100%;font-size:12.5px}.cn-pending-actions{width:100%;justify-content:flex-end}.cn-status-bar,.cn-grid-2,.cn-grid-3,.cn-grid-4,.cn-custom-fields,.cn-css-diff-columns{grid-template-columns:1fr}.cn-css-diff-pane+.cn-css-diff-pane{border-left:0;border-top:1px solid var(--cn-border)}.cn-platform-line{grid-template-columns:1fr}.cn-platform-line>*{min-width:0}.cn-platform-flags{justify-content:flex-start}.cn-nai-item{padding:10px 11px}.cn-nai-subtabs{gap:6px;padding:5px}.cn-nai-subtab{flex:1 1 92px;font-size:12px;padding:7px 8px;min-height:36px;white-space:nowrap}.cn-gal-pane{padding:10px;gap:10px}.cn-gal-stage-view{padding:10px 38px;min-height:190px;max-height:none}.cn-gal-stage-view img{max-height:70vh;max-height:70dvh}.cn-gal-nav-btn{width:30px;height:38px;font-size:17px}.cn-gal-actions .cn-sp-outline-btn{min-height:34px;padding:5px 10px;font-size:12px}.cn-gal-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.cn-submodal{max-height:92vh;max-height:92dvh;border-radius:14px}.cn-submodal-head{padding:12px 14px}.cn-submodal-body{padding:12px 14px}.cn-submodal-foot{padding:10px 14px}.cn-steps{padding:10px 14px 0;gap:6px}.cn-step{font-size:11px;padding:6px 4px}}';
 
   function ensureCnuiModalStylesheet(doc, themeArg){
     if(!doc || typeof doc.createElement!=='function')return false;
@@ -23266,8 +23404,9 @@
 
 1. 플러그인 활성화 및 선택 설정 저장
 2. 디자인 CSS 자동 적용 (새로고침 없는 런타임 주입 우선, 차단 시 customCSS 안전 저장)
-3. 창냄 v${VERSION} 로어북 자동 설치 (기존 로어북이 있으면 버전을 확인해 중복 없이 동기화)</div>
-          <p class="cn-hint">RisuAI에서는 DB 쓰기 권한 확인창이 뜰 수 있습니다. 기존 사용자 CSS와 타 모듈은 안전하게 보존됩니다.</p>
+3. 창냄 v${VERSION} 4모듈 분할 로어북 자동 설치 및 동기화</div>
+          ${loreModuleGuideCalloutMarkup()}
+          <p class="cn-hint">RisuAI에서는 DB 쓰기·인레이·보조 AI 등 권한 확인창이 뜰 수 있습니다. 기존 사용자 CSS와 타 모듈은 안전하게 보존됩니다.</p>
         </section>
         <div id="wizard-feedback" class="cn-status-box" role="status" aria-live="polite" hidden></div>
       </div>
@@ -23398,28 +23537,47 @@
     return '';
   }
 
+  function loreModuleGuideCalloutMarkup(variant=''){
+    const cls=variant==='warn'?'cn-lore-callout warn':'cn-lore-callout';
+    return `<div class="${cls}" role="note" aria-label="창냄 로어북 및 모듈 관리 안내">
+      <div class="cn-lore-callout-title">📚 창냄 로어북 · 4모듈 자동 관리 안내</div>
+      <ul class="cn-lore-callout-list">
+        <li><strong>4모듈 분할 자동 설치·켜기:</strong> <b>문법(S)</b> · <b>분위기(R)</b> · <b>삽화(NAI)</b> 3개 로어북과 별도 <b>이미지 보관함</b>으로 자동 관리되며, 플러그인 ON/OFF에 맞춰 자동으로 켜지고 꺼집니다.</li>
+        <li><strong>부팅 시 신버전 자동 덮어씌우기 (편집 보호):</strong> 새 버전이 감지되면 수정하지 않은 기본 항목은 자동으로 최신 덮어씌우기되며, 사용자가 직접 수정한 항목·추가 항목은 안전하게 보존됩니다.</li>
+        <li><strong>구 통합 레거시 모듈 처리:</strong> 기존 구 통합 로어북은 자동 OFF 후 <code>창냄 레거시 모듈(사용자가 수정한적 없다면 삭제해도 됩니다)</code>로 이름이 바뀝니다. 직접 수정한 적이 없다면 RisuAI/PocketRisu 모듈 목록에서 삭제하셔도 안전합니다.</li>
+      </ul>
+    </div>`;
+  }
+
   function versionManualMarkup(){
     return `<div class="cn-submodal-backdrop" id="cnui-manual-modal" hidden><div class="cn-submodal" role="dialog" aria-modal="true" aria-labelledby="cnui-manual-title" tabindex="-1">
       <header class="cn-submodal-head">
         <div>
           <h2 id="cnui-manual-title">창냄 v${VERSION} 베타 · 변경 사항 및 사용 설명서</h2>
-          <div class="cn-hint">v0.1.9.3 → v${VERSION} 누적 13개 버전 요약 · by ${BRAND_NAME}</div>
+          <div class="cn-hint">v0.9.0 → v${VERSION} 베타 업데이트 상세 · by ${BRAND_NAME}</div>
         </div>
         <button class="cn-sp-outline-btn sm" id="manual-close-top" type="button">닫기 ✕</button>
       </header>
       <div class="cn-submodal-body">
-        <div class="cn-guide" style="border-color:rgba(245,158,11,.55);background:rgba(245,158,11,.10)"><strong>✨ v${VERSION} — PocketRisu 모바일 설정창 레이아웃 전면 개선</strong>
-• <strong>모바일 헤더 겹침·배지 깨짐 수정:</strong> 좁은 화면(680px 이하)에서 제목·설명 영역과 우측 액션 버튼(새로고침·설명서·간편 마법사·닫기)이 세로로 깔끔하게 분리되고, 버전 배지(<code>v${VERSION} · by ${BRAND_NAME}</code>)가 1줄로 유지됩니다.
-• <strong>모바일 뷰포트·세이프에어리어·WebKit 보정:</strong> 플러그인 설정 iframe에 모바일 뷰포트 메타와 상·하단 세이프에어리어 여백을 적용하고, iOS/Android WebView 세로 적층 시 입력칸·셀렉트·NAI 카드·서브모달의 넘침 및 축소 버그를 해소했습니다.
-• <strong>세로 이미지 가로 크롭·높이 제한 해제:</strong> 채팅창 내 세로로 긴 삽화(<code>portrait</code>/<code>tall</code>)가 가로 비율(3:2)이나 최대 높이(480/540px)에 잘리지 않고 원본 비율 전체가 출력되도록 개선했습니다.
-• <strong>v0.9.5 핵심 기능 유지:</strong> Danbooru/V5 태거 · 심즈4 의상 슬롯(8종 기본 + 커스텀) · 4모듈 분할 로어북(문법/분위기/삽화 + 이미지 보관함) · 3단 삽화 이미지 스튜디오.</div>
-        <div class="cn-guide"><strong>v0.1.9.3 → v${VERSION} 베타 누적 변경 요약 (v0.3.0 → v0.4.0 → v0.4.5 → v0.5.0 → v0.5.5 → v0.6.0 → v0.7.0 → v0.9.0 → v0.9.1 → v0.9.2 → v0.9.3 → v0.9.4 → v0.9.5 → v${VERSION})</strong>
-• <strong>NovelAI V5 / V4.5 삽화 생성 엔진 (v0.7.0~v${VERSION}, 기본 OFF · Zero-Cost)</strong>: 19개 플랫폼 <b>[🖼장면:]</b>·<b>[🖼방송화면:]</b>·<b>[🖼짤방:]</b>·<b>[🖼사진:]</b>·<b>[🖼배경:]</b> 및 단독 산문 <b>[🖼삽화:]</b> 슬롯 자동 렌더링, 기존 <b>[장면:]</b>·<b>[사진:]</b>·<b>[짤방:]</b> 태그 자동 삽화 변환 옵션, SafeElement 실시간 페인팅 &amp; 보관함 즉시 복원, 로어북 #328~#330 원클릭 동기화 진단, 다중 API 키 라운드로빈, 내장 14종 그림체 + NAIA <code>.json</code> 프리셋, 랜덤 그림체 그룹·플랫폼별 매트릭스, 봇별 캐릭터 &amp; V5 Reference, 7종 보조 LLM, 생성 로그·갤러리 뷰어.
-• <strong>베타 전환 · 설정 창 개편 · 초기 권한 (v${VERSION})</strong>: 1줄 플러그인 메뉴(창냄) + 상태 알약 배지, RisuPotify 스타일 단일 컬럼 설정 창 &amp; 4종 화면 테마(리스포티파이·장미서재·백합정원·블랙앤화이트), 설치·업데이트 시 초기 4종 권한 일괄 요청(DB 읽기·화면 DOM 제어·채팅 스크립트 훅·DB 쓰기), 네이티브 자동 업데이트(<code>dist/cnui.js</code>).
+        <div class="cn-guide" style="border-color:rgba(245,158,11,.55);background:rgba(245,158,11,.10)"><strong>✨ 베타 최근 업데이트 상세 (v0.9.0 → v${VERSION})</strong>
+• <strong>v0.9.7:</strong> 초기 권한 6종 통합 획득(<code>inlay</code>·<code>sendChat</code> 포함), 부팅 시 미수정 로어북 신버전 자동 덮어씌우기(사용자 편집 보호), 레거시 통합 모듈 자동 개명(<code>창냄 레거시 모듈(사용자가 수정한적 없다면 삭제해도 됩니다)</code>), 로어북/모듈 안내 강화, <code>v0.9.0~v0.9.7</code> 변경 이력 분리.
+• <strong>v0.9.6:</strong> PocketRisu 모바일 설정창 헤더·배지·뷰포트·세이프에어리어 개선 및 세로 이미지 가로 크롭·높이 제한 해제(원본 비율 전체 출력).
+• <strong>v0.9.5:</strong> Danbooru/V5 정밀 태거, 심즈4 의상 슬롯(8종+커스텀), 4모듈 분할 로어북(문법/분위기/삽화 + 이미지 보관함), 3단 삽화 이미지 스튜디오.
+• <strong>v0.9.4:</strong> <code>createInlay</code> 0-IPC 즉시 렌더링, 3중 영구 복원, 실시간 슬롯 상태 표시, 디시 <code>[념글]</code>·디스코드 <code>[🖼사진:]</code> 파서 핫픽스.
+• <strong>v0.9.3:</strong> 플러그인 ON/OFF 연동 로어북 자동 활성화·RisuAI 캐시 갱신·PocketRisu DB 영구 동의.
+• <strong>v0.9.0~v0.9.2:</strong> 베타 전환, RisuPotify 설정창 &amp; 4종 화면 테마(리스포티파이·장미서재·백합정원·블랙앤화이트), 네이티브 자동 업데이트(<code>dist/cnui.js</code>), 기존 <code>[장면:]</code>/<code>[사진:]</code> 태그 자동 삽화 변환.</div>
+        ${loreModuleGuideCalloutMarkup()}
+        <details class="cn-details">
+          <summary>이전 누적 변경 요약 (v0.1.9.3 → v0.7.0)</summary>
+          <div class="cn-details-body">
+            <div class="cn-guide"><strong>v0.1.9.3 → v0.7.0 누적 변경 요약 (v0.3.0 → v0.4.0 → v0.4.5 → v0.5.0 → v0.5.5 → v0.6.0 → v0.7.0)</strong>
+• <strong>NovelAI V5 / V4.5 삽화 생성 엔진 도입 (v0.7.0, 기본 OFF · Zero-Cost)</strong>: 19개 플랫폼 <b>[🖼장면:]</b>·<b>[🖼방송화면:]</b>·<b>[🖼짤방:]</b>·<b>[🖼사진:]</b>·<b>[🖼배경:]</b> 및 단독 산문 <b>[🖼삽화:]</b> 슬롯 자동 렌더링, 다중 API 키 라운드로빈, 내장 14종 그림체 + NAIA <code>.json</code> 프리셋, 랜덤 그림체 그룹·플랫폼별 매트릭스, 봇별 캐릭터 &amp; V5 Reference, 7종 보조 LLM, 생성 로그·갤러리 뷰어.
 • <strong>휴대폰 4기종 프레임 · 모바일 일상 · 숏폼 (v0.3.0)</strong>: 4기종 PNG 휴대폰 베젤(<code>|최신아이폰</code>·<code>|구형아이폰</code>·<code>|최신갤럭시</code>·<code>|구형갤럭시</code>), 모바일 일상 4종(잠금·전화·은행·메모/지도/배달), 숏폼 4종(유튜브 쇼츠·틱톡·치지직/숲 클립).
 • <strong>모바일/PC 듀얼 뷰 &amp; 외부 프레임 4종 (v0.4.0~v0.5.5)</strong>: <code>|모바일</code>/<code>|PC</code>, <code>|PC브라우저</code>·<code>|윈도우창</code>·<code>|맥창</code>·<code>|토르브라우저</code>, 휴대폰 4기종 실비율 고정·내부 스크롤.
 • <strong>플랫폼 대확장 (v0.3.0~v0.6.0, 로어북 194 → 330개 / S 169 · R 161)</strong>: 국내 커뮤니티 8종·당근 3종·쇼핑 3종 / 팬덤·SNS·블로그·이메일 3종·다크웹 <code>.onion</code> 3종 / 나무위키·뉴스·검색/지식iN·스팀·웹툰·OTT·잡플래닛 / 슬랙·노션·GitHub·OS 팝업·터미널·AI 4종 / 화상통화·음원·주식/코인 순수 CSS 차트·CCTV·TV 속보·의료 EMR·탑승권/티켓/신분증/재난문자·탐색기/엑셀/PDF·e스포츠·데이팅·학사 + 글로벌/JP 프리셋 8종.
 • <strong>Zero-Lag 경량화 &amp; 안정화 (v0.3.0~v0.7.0)</strong>: 2트랙 드래프트 UI, 활성 플랫폼 동적 CSS 조립(<code>fullCssCompat</code>), 교차 렌더러·<code>&lt;!--bs--&gt;</code>·마크다운·비너스 병행 허용·로어북 답글 오출력 방지, 공식 RisuAI / PocketRisu 전용 지원.</div>
+          </div>
+        </details>
         <div class="cn-field">
           <label>빠른 문법 요약 (NovelAI 삽화 슬롯 &amp; 최신 플랫폼 예시)</label>
           <pre class="cn-log-box">[치지직|심야 잡담 방송|스트리머=미로즈|시청자=3,420|PC브라우저]
@@ -23631,6 +23789,7 @@
               </div>
               <div id="scanstatus" class="cn-status-box" aria-live="polite">CSS 상태 확인 중...</div>
               <div id="lorestatus" class="cn-status-box" aria-live="polite">${esc(loreSyncState)}</div>
+              ${loreModuleGuideCalloutMarkup()}
               <div id="general-split-lore-chips" class="cn-split-lore-bar" aria-live="polite"></div>
             </div>
           </div>
@@ -23763,7 +23922,7 @@
               ${settingsToggle('atmosphere','플랫폼별 현실성 보강(R)','지정한 플랫폼에 추가 분위기 로어북을 적용합니다.',config.atmosphere)}
               <div class="cn-divider"></div>
               <div class="cn-row">
-                <button class="cn-sp-outline-btn" type="button" id="check-all-perms">권한 4종 확인</button>
+                <button class="cn-sp-outline-btn" type="button" id="check-all-perms">권한 6종 확인 (삽화 포함)</button>
                 <button class="cn-sp-outline-btn" type="button" id="loresync">내부 S/R 항목만 동기화 ↻</button>
                 <button type="button" class="cn-sp-outline-btn danger" id="resetsettings">설정 초기화</button>
               </div>
@@ -23774,6 +23933,7 @@
             <details class="cn-details" id="adv-lore-viewer">
               <summary>2. 로어북 내용 확인 뷰어 & PocketRisu 진단</summary>
               <div class="cn-details-body">
+                ${loreModuleGuideCalloutMarkup()}
                 <p class="cn-hint">PocketRisu·RisuAI에 설치된 창냄 3분할 로어북(문법·분위기·삽화)의 실제 본문·키워드·활성 상태(<code>@@dont_activate</code>)를 직접 조회합니다.</p>
                 <div id="adv-split-lore-chips" class="cn-split-lore-bar"></div>
                 <div id="lore-diag-box" class="cn-status-box">로어북 정보를 불러오는 중입니다...</div>
@@ -23928,8 +24088,7 @@
       const legacy=res.legacyUnified||res.legacy||null;
       const legacyExists=Boolean(legacy&&(legacy.present||legacy.installed||legacy.exists||legacy.count>0));
       if(legacyExists){
-        const legacyOn=Boolean(legacy.enabled||legacy.active);
-        chips.push(`<span class="cn-split-lore-chip" data-state="${legacyOn?'warn':'muted'}">${legacyOn?'구 통합 로어북 활성(자동 OFF 예정)':'구 통합 로어북 백업 보관 중'}</span>`);
+        chips.push(`<span class="cn-split-lore-chip" data-state="warn">⚠ 구 통합 모듈 감지됨 · ‘창냄 레거시 모듈(사용자가 수정한적 없다면 삭제해도 됩니다)’ (수정 이력 없으면 삭제 권장)</span>`);
       }
       el.innerHTML=chips.join('');
     }
@@ -25525,9 +25684,9 @@
     if($('check-all-perms'))$('check-all-perms').onclick=async()=>{
       const btn=$('check-all-perms');btn.disabled=true;
       try{
-        const permRes=await requestAllCnuiPermissions('권한 4종 사전 확인',{requireDbWrite:false,forceHide:true});
-        const summary=`DB 읽기:${permRes.dbRead?'허용':'거부'} · 화면 제어:${permRes.mainDom?'허용':'거부'} · 스크립트 훅:${permRes.replacer?'허용':'거부'} · DB 쓰기:${permRes.dbWrite?'허용':'거부'}`;
-        msg(permRes.denied.length?`권한 확인 완료 (일부 미허용: ${permRes.denied.join(', ')}) — ${summary}`:`권한 4종 모두 허용됨 — ${summary}`);
+        const permRes=await requestAllCnuiPermissions('권한 6종 사전 확인',{requireDbWrite:false,forceHide:true});
+        const summary=`DB 읽기:${permRes.dbRead?'허용':'거부'} · 화면 제어:${permRes.mainDom?'허용':'거부'} · 스크립트 훅:${permRes.replacer?'허용':'거부'} · DB 쓰기:${permRes.dbWrite?'허용':'거부'} · 삽화 인레이:${permRes.inlay?'허용':'거부'} · 내장 보조 AI:${permRes.sendChat?'허용':'거부'}`;
+        msg(permRes.denied.length?`권한 확인 완료 (일부 미허용: ${permRes.denied.join(', ')}) — ${summary}`:`권한 6종 모두 허용됨 — ${summary}`);
         await scanQuickStatus();
       }catch(error){msg('권한 확인 실패: '+(error?.message||String(error)));}
       finally{btn.disabled=false;}
