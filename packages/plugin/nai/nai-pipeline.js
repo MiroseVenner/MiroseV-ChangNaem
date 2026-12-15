@@ -802,6 +802,9 @@
       for (const { sk, view } of readyEntries) {
         const safeUri = String(view.dataUri).replace(/[\r\n"()\\]/g, '');
         const metaRatio = view.meta?.ratioKey || naiKnownSlots.get(sk)?.defaultRatio || '';
+        const exactDimRatio = (Number(view.meta?.width) > 0 && Number(view.meta?.height) > 0)
+          ? `${Math.round(Number(view.meta.width))}/${Math.round(Number(view.meta.height))}`
+          : '';
 
         // 1) Normal & hydrated slots (.cnui-slot-sk / .x-risu-cnui-slot-sk / [data-cnui-slot="sk"])
         const slotEls = await naiUnwrapSafeNodes(
@@ -857,12 +860,12 @@
             try { await existingLive.remove(); } catch { /* ignore */ }
           }
 
-          const ratioCss = naiRatioCssFromKeyOrClass(metaRatio, cls);
+          const ratioCss = exactDimRatio || naiRatioCssFromKeyOrClass(metaRatio, cls);
           const paint = await rootDoc.createElement('div');
           await paint.setAttribute('x-cnui-nai-live', '1');
           await naiApplySafeStyleAttr(
             paint,
-            `width:100%;height:100%;min-height:180px;aspect-ratio:${ratioCss};background-image:url("${safeUri}");background-size:cover;background-position:center;background-repeat:no-repeat;border-radius:10px;display:block;`
+            `width:100%;height:auto;max-height:none;min-height:180px;aspect-ratio:${ratioCss};background-image:url("${safeUri}");background-size:contain;background-position:center;background-repeat:no-repeat;border-radius:10px;display:block;`
           );
 
           // Clear placeholder status/button children cleanly before appending live paint div
@@ -870,7 +873,7 @@
             try {
               if (typeof el.setInnerHTML === 'function') await el.setInnerHTML('');
             } catch { /* ignore */ }
-            await naiApplySafeStyleAttr(el, 'padding:0;border:1px solid #334155;overflow:hidden;background:#0b1019;');
+            await naiApplySafeStyleAttr(el, 'padding:0;border:1px solid #334155;overflow:hidden;background:#0b1019;aspect-ratio:auto;max-height:none;height:auto;');
           }
           await el.appendChild(paint);
           await el.setAttribute('x-cnui-painted', '1');
@@ -881,7 +884,7 @@
           const autoWins = await naiUnwrapSafeNodes(
             await rootDoc.querySelectorAll(`.cnui-autoslot-${sk}, .x-risu-cnui-autoslot-${sk}`)
           );
-          const autoRatioCss = NAI_RATIO_CSS_MAP[metaRatio] || '3/2';
+          const autoRatioCss = exactDimRatio || NAI_RATIO_CSS_MAP[metaRatio] || '3/2';
           for (const winEl of autoWins) {
             const alreadyInside = await winEl.querySelector(
               `[x-cnui-auto-painted="${sk}"], .cnui-slot-${sk}, .x-risu-cnui-slot-${sk}`
@@ -891,7 +894,7 @@
             await autoDiv.setAttribute('x-cnui-auto-painted', sk);
             await naiApplySafeStyleAttr(
               autoDiv,
-              `width:100%;aspect-ratio:${autoRatioCss};margin-top:8px;border-radius:10px;background-image:url("${safeUri}");background-size:cover;background-position:center;background-repeat:no-repeat;border:1px solid #334155;display:block;`
+              `width:100%;height:auto;max-height:none;aspect-ratio:${autoRatioCss};margin-top:8px;border-radius:10px;background-image:url("${safeUri}");background-size:contain;background-position:center;background-repeat:no-repeat;border:1px solid #334155;display:block;`
             );
             await winEl.appendChild(autoDiv);
           }

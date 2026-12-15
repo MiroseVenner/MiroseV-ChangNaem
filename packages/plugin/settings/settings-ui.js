@@ -423,17 +423,17 @@
       <header class="cn-submodal-head">
         <div>
           <h2 id="cnui-manual-title">창냄 v${VERSION} 베타 · 변경 사항 및 사용 설명서</h2>
-          <div class="cn-hint">v0.1.9.3 → v${VERSION} 누적 12개 버전 요약 · by ${BRAND_NAME}</div>
+          <div class="cn-hint">v0.1.9.3 → v${VERSION} 누적 13개 버전 요약 · by ${BRAND_NAME}</div>
         </div>
         <button class="cn-sp-outline-btn sm" id="manual-close-top" type="button">닫기 ✕</button>
       </header>
       <div class="cn-submodal-body">
-        <div class="cn-guide" style="border-color:rgba(245,158,11,.55);background:rgba(245,158,11,.10)"><strong>✨ v${VERSION} — Danbooru/V5 태거 · 심즈4 의상 슬롯 · 4모듈 분할 · 3단 삽화 스튜디오</strong>
-• <strong>Danbooru/V5 정밀 태거 &amp; 창 맥락 반영:</strong> 게시글 본문·댓글의 구도·소품을 함께 읽어 Danbooru 표준 태그 우선(+NAI 강조 문법)으로 정밀 변환하며, 보조 AI 실패 시 한글 원문 오출력을 막는 안전 중단 정책을 기본 적용합니다.
-• <strong>👤 캐릭터 외형 &amp; 심즈4 의상 슬롯:</strong> 봇 카드·로어북에서 보조 AI로 캐릭터 외형·의상을 자동 추출하고, 체형 퀵칩 + 8종 기본 의상 슬롯(일상·속옷·수영복·잠옷·정장·비즈니스·운동복·아우터) + 커스텀 의상 슬롯을 관리합니다.
-• <strong>4모듈 분할 로어북:</strong> 기존 단일 로어북을 <b>문법(S)</b> · <b>분위기(R)</b> · <b>삽화(NAI)</b> + <b>이미지 보관함</b> 4개 모듈로 분리해 토큰·로딩을 최적화하고, 구 통합 로어북은 사용자 편집을 안전 이관한 뒤 비활성 백업으로 보존합니다.
-• <strong>🖼 3단 삽화 이미지 스튜디오:</strong> 서비스/카테고리 필터 → 대형 프리뷰(이전/다음·프롬프트 복사·새/같은 시드 재생성·즐겨찾기) → 지연 로딩 썸네일 그리드로 생성 삽화를 한눈에 관리합니다.</div>
-        <div class="cn-guide"><strong>v0.1.9.3 → v${VERSION} 베타 누적 변경 요약 (v0.3.0 → v0.4.0 → v0.4.5 → v0.5.0 → v0.5.5 → v0.6.0 → v0.7.0 → v0.9.0 → v0.9.1 → v0.9.2 → v0.9.3 → v${VERSION})</strong>
+        <div class="cn-guide" style="border-color:rgba(245,158,11,.55);background:rgba(245,158,11,.10)"><strong>✨ v${VERSION} — PocketRisu 모바일 설정창 레이아웃 전면 개선</strong>
+• <strong>모바일 헤더 겹침·배지 깨짐 수정:</strong> 좁은 화면(680px 이하)에서 제목·설명 영역과 우측 액션 버튼(새로고침·설명서·간편 마법사·닫기)이 세로로 깔끔하게 분리되고, 버전 배지(<code>v${VERSION} · by ${BRAND_NAME}</code>)가 1줄로 유지됩니다.
+• <strong>모바일 뷰포트·세이프에어리어·WebKit 보정:</strong> 플러그인 설정 iframe에 모바일 뷰포트 메타와 상·하단 세이프에어리어 여백을 적용하고, iOS/Android WebView 세로 적층 시 입력칸·셀렉트·NAI 카드·서브모달의 넘침 및 축소 버그를 해소했습니다.
+• <strong>세로 이미지 가로 크롭·높이 제한 해제:</strong> 채팅창 내 세로로 긴 삽화(<code>portrait</code>/<code>tall</code>)가 가로 비율(3:2)이나 최대 높이(480/540px)에 잘리지 않고 원본 비율 전체가 출력되도록 개선했습니다.
+• <strong>v0.9.5 핵심 기능 유지:</strong> Danbooru/V5 태거 · 심즈4 의상 슬롯(8종 기본 + 커스텀) · 4모듈 분할 로어북(문법/분위기/삽화 + 이미지 보관함) · 3단 삽화 이미지 스튜디오.</div>
+        <div class="cn-guide"><strong>v0.1.9.3 → v${VERSION} 베타 누적 변경 요약 (v0.3.0 → v0.4.0 → v0.4.5 → v0.5.0 → v0.5.5 → v0.6.0 → v0.7.0 → v0.9.0 → v0.9.1 → v0.9.2 → v0.9.3 → v0.9.4 → v0.9.5 → v${VERSION})</strong>
 • <strong>NovelAI V5 / V4.5 삽화 생성 엔진 (v0.7.0~v${VERSION}, 기본 OFF · Zero-Cost)</strong>: 19개 플랫폼 <b>[🖼장면:]</b>·<b>[🖼방송화면:]</b>·<b>[🖼짤방:]</b>·<b>[🖼사진:]</b>·<b>[🖼배경:]</b> 및 단독 산문 <b>[🖼삽화:]</b> 슬롯 자동 렌더링, 기존 <b>[장면:]</b>·<b>[사진:]</b>·<b>[짤방:]</b> 태그 자동 삽화 변환 옵션, SafeElement 실시간 페인팅 &amp; 보관함 즉시 복원, 로어북 #328~#330 원클릭 동기화 진단, 다중 API 키 라운드로빈, 내장 14종 그림체 + NAIA <code>.json</code> 프리셋, 랜덤 그림체 그룹·플랫폼별 매트릭스, 봇별 캐릭터 &amp; V5 Reference, 7종 보조 LLM, 생성 로그·갤러리 뷰어.
 • <strong>베타 전환 · 설정 창 개편 · 초기 권한 (v${VERSION})</strong>: 1줄 플러그인 메뉴(창냄) + 상태 알약 배지, RisuPotify 스타일 단일 컬럼 설정 창 &amp; 4종 화면 테마(리스포티파이·장미서재·백합정원·블랙앤화이트), 설치·업데이트 시 초기 4종 권한 일괄 요청(DB 읽기·화면 DOM 제어·채팅 스크립트 훅·DB 쓰기), 네이티브 자동 업데이트(<code>dist/cnui.js</code>).
 • <strong>휴대폰 4기종 프레임 · 모바일 일상 · 숏폼 (v0.3.0)</strong>: 4기종 PNG 휴대폰 베젤(<code>|최신아이폰</code>·<code>|구형아이폰</code>·<code>|최신갤럭시</code>·<code>|구형갤럭시</code>), 모바일 일상 4종(잠금·전화·은행·메모/지도/배달), 숏폼 4종(유튜브 쇼츠·틱톡·치지직/숲 클립).
@@ -604,7 +604,7 @@
         <header class="cn-sp-header">
           <div class="cn-sp-title-wrap">
             <div class="cn-crest"><img src="${MENU_ICON_PNG_URI}" width="22" height="22" alt="창냄" style="display:block;width:22px;height:22px;object-fit:contain;"></div>
-            <div>
+            <div class="cn-sp-title-meta">
               <h1 id="cnui-settings-title">${esc(CNUI_TAB_HEADER_COPY.general.title)}</h1>
               <div class="cn-sp-title-sub" id="cnui-settings-subtitle">${esc(CNUI_TAB_HEADER_COPY.general.subtitle)}</div>
               <div style="margin-top:6px"><span class="cn-brand-pill"><img class="cn-brand-mark" src="${BRAND_LOGO_URI}" width="18" height="18" alt="${BRAND_NAME}">v${VERSION} · by ${BRAND_NAME}</span></div>
@@ -1186,7 +1186,7 @@
               <textarea class="cn-textarea" style="min-height:58px" data-nai-outfit-tags="${ci}:${esc(editSlotId)}" placeholder="${esc(slotHint)}">${esc(editSlot.tags||'')}</textarea>
             </div>
             <div class="cn-row">
-              <input type="text" class="cn-input" style="flex:1;min-width:160px;min-height:36px;padding:6px 10px" data-nai-outfit-new-label="${ci}" placeholder="새 커스텀 의상 슬롯 이름 (예: 교복, 무대의상)">
+              <input type="text" class="cn-input" style="flex:1 1 150px;min-width:0;min-height:36px;padding:6px 10px" data-nai-outfit-new-label="${ci}" placeholder="새 커스텀 의상 슬롯 이름 (예: 교복, 무대의상)">
               <button type="button" class="cn-sp-outline-btn sm" data-nai-outfit-add="${ci}">+ 의상 슬롯 추가</button>
             </div>
           </div>
@@ -1199,7 +1199,7 @@
           </div>
           ${(ch.references||[]).map((rf,ri)=>`<div class="cn-nai-item" style="flex-direction:row;align-items:flex-start;flex-wrap:wrap">
             <img class="cn-nai-ref-thumb" src="${esc(rf.dataUri)}" alt="">
-            <div style="flex:1;min-width:200px;display:flex;flex-direction:column;gap:8px">
+            <div style="flex:1 1 180px;min-width:0;display:flex;flex-direction:column;gap:8px">
               <div class="cn-grid-2">
                 <div class="cn-field"><label>레퍼런스 유형</label><select class="cn-sp-select full" data-nai-ref-f="type" data-nai-ch-i="${ci}" data-nai-ref-i="${ri}">
                   <option value="character&style" ${rf.type==='character&style'?'selected':''}>Character & Style</option>
@@ -1233,7 +1233,7 @@
             <div class="cn-sp-inset">
               <div class="cn-nai-item" id="nai-lore-sync-card">
                 <div class="cn-row-between" style="gap:10px;flex-wrap:wrap">
-                  <div class="cn-sp-row-text" style="flex:1;min-width:210px">
+                  <div class="cn-sp-row-text" style="flex:1 1 200px;min-width:0">
                     <span class="cn-sp-row-title">삽화 로어북 NAI 지시 상태 (#328~#330) <span class="cn-sp-badge muted" id="nai-lore-sync-badge">확인 중</span></span>
                     <span class="cn-sp-row-desc" id="nai-lore-sync-desc">로어북 #328~#330 동기화 상태를 확인하고 있습니다...</span>
                   </div>
@@ -1318,7 +1318,7 @@
                 <button type="button" class="cn-sp-outline-btn sm" id="nai-style-export">📤 선택 그림체 JSON 내보내기</button>
               </div>
               <div class="cn-sp-row">
-                <div class="cn-field" style="flex:1"><label for="nai-style-picker">그림체 목록 (${allStyles.length}종)</label><select class="cn-sp-select full" id="nai-style-picker">${allStyles.map(s=>`<option value="${esc(s.id)}" ${(naiEditingStyleId||allStyles[0]?.id)===s.id?'selected':''}>${s.builtin?'[내장] ':'[사용자] '}${esc(s.name)}</option>`).join('')}</select></div>
+                <div class="cn-field" style="flex:1 1 auto;min-width:0"><label for="nai-style-picker">그림체 목록 (${allStyles.length}종)</label><select class="cn-sp-select full" id="nai-style-picker">${allStyles.map(s=>`<option value="${esc(s.id)}" ${(naiEditingStyleId||allStyles[0]?.id)===s.id?'selected':''}>${s.builtin?'[내장] ':'[사용자] '}${esc(s.name)}</option>`).join('')}</select></div>
                 <div class="cn-row" style="align-self:flex-end">
                   <button type="button" class="cn-sp-outline-btn sm" id="nai-style-dup">복제</button>
                   <button type="button" class="cn-sp-outline-btn danger sm" id="nai-style-del" ${!editingStyle||editingStyle.builtin?'disabled':''}>삭제</button>
@@ -1343,7 +1343,7 @@
                     <div class="cn-row">${allStyles.map(s=>`<label class="cn-chip-check"><input type="checkbox" data-nai-sg-id="${esc(g.id)}" data-nai-sg-style="${esc(s.id)}" ${(g.styleIds||[]).includes(s.id)?'checked':''}> ${esc(s.name)}</label>`).join('')}</div>
                   </div>`).join('')}
                   <div class="cn-sp-row">
-                    <div class="cn-field" style="flex:1"><label for="nai-new-sg-name">새 랜덤 그룹 이름</label><input type="text" class="cn-input" id="nai-new-sg-name" placeholder="예: 실사·방송용 랜덤 풀"></div>
+                    <div class="cn-field" style="flex:1 1 auto;min-width:0"><label for="nai-new-sg-name">새 랜덤 그룹 이름</label><input type="text" class="cn-input" id="nai-new-sg-name" placeholder="예: 실사·방송용 랜덤 풀"></div>
                     <button type="button" class="cn-sp-outline-btn" id="nai-add-sg-btn" style="align-self:flex-end">+ 그룹 추가</button>
                   </div>
                 </div>

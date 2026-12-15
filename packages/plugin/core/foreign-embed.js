@@ -636,13 +636,13 @@
 
     const pidRaw = String(platformId || 'general').trim() || 'general';
     const pid = _cnuiNaiClassId(pidRaw);
-    const ratioKey = parsed.ratioOverride || _cnuiNormalizeIllustRatio(defaultRatio) || 'mild_wide';
-    const ratioCls = CNUI_ILLUST_RATIO_CLASS_MAP[ratioKey] || 'cnui-nai-ratio-mild-wide';
     const slotKey = cnuiIllustSlotKey(pidRaw, parsed.desc, ordinal);
     const legacyKey = cnuiLegacyIllustSlotKey(pidRaw, parsed.desc, ordinal);
     const view = _cnuiNaiLookupView(slotKey, legacyKey);
     const meta = (view && view.meta) ? view.meta : (view || {});
     const status = view?.status || 'idle';
+    const ratioKey = _cnuiNormalizeIllustRatio(meta?.ratioKey) || parsed.ratioOverride || _cnuiNormalizeIllustRatio(defaultRatio) || 'mild_wide';
+    const ratioCls = CNUI_ILLUST_RATIO_CLASS_MAP[ratioKey] || 'cnui-nai-ratio-mild-wide';
     const hookCls = `cnui-slot-${slotKey} cnui-plat-${pid} cnui-rk-${ratioKey}`;
     const attrs = `data-cnui-slot="${_cnuiNaiEsc(slotKey)}" data-cnui-platform="${_cnuiNaiEsc(pid)}" data-cnui-ratio="${_cnuiNaiEsc(ratioKey)}"`;
     const actCls = (actType) => `cnui-nai-act cnui-act-${actType} cnui-act-slot-${slotKey} cnui-act-plat-${pid} cnui-act-ratio-${ratioKey}`;

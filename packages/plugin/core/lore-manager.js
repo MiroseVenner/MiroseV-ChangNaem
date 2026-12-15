@@ -1,7 +1,7 @@
   const CATALOG_NAMESPACE = 'icui124_lore_catalog';
   const CNUI_LORE_MODULE_ID = 'cnui-lorebook-module-v1';
   const CNUI_LORE_NAMESPACE = 'cnui_lore_catalog';
-  const CNUI_LORE_VERSION = '0.9.5';
+  const CNUI_LORE_VERSION = '0.9.6';
   const CNUI_LORE_MARKS_KEY = 'cnui.loreModuleMarks.v1';
   const CNUI_LORE_COUNTS = {syntax:169,realism:161,total:330};
   const CNUI_LORE_PARTS = Object.freeze(['syntax','atmosphere','illust']);
@@ -950,7 +950,7 @@
     }
     const installedSplitParts=CNUI_LORE_PARTS.filter(p=>found[p].length===1);
     if(!installedSplitParts.length){
-      return '창냄 v0.9.5 분할 로어북 모듈이 아직 설치되지 않았습니다. ‘로어북 자동 설치 · 동기화’ 버튼 또는 설정 마법사 완료로 즉시 설치할 수 있습니다.';
+      return `창냄 v${CNUI_LORE_VERSION} 분할 로어북 모듈이 아직 설치되지 않았습니다. ‘로어북 자동 설치 · 동기화’ 버튼 또는 설정 마법사 완료로 즉시 설치할 수 있습니다.`;
     }
     const nextModules=[...list(db.modules)];
     let modulesChanged=false;

@@ -6,11 +6,11 @@
   <img src="assets/brand/brand-logo.jpg" alt="MiroseV Emblem" width="112" style="border-radius: 50%;">
 </p>
 
-<h1 align="center">창냄 (ChangNaem) 베타 테스트 v0.9.5 for RisuAI</h1>
+<h1 align="center">창냄 (ChangNaem) 베타 테스트 v0.9.6 for RisuAI</h1>
 
 <p align="center">
   <strong>by <a href="https://github.com/MiroseVenner/">MiroseV</a> (Mirose Venner, The Gardener of the Poisoned Labyrinth)</strong><br>
-  RisuAI · PocketRisu 채팅 안에 70여 종의 PC·모바일 디스플레이 창과 NovelAI V5 / V4.5 삽화 생성 엔진을 경량 Zero-Lag UI로 구현하는 통합 플러그인 (<code>v0.9.5 베타 테스트</code> · <strong>4모듈 완전 분리</strong> · <strong>V5 Danbooru 태거 &amp; 심즈4 의상 슬롯</strong> · <strong>3단 삽화 이미지 스튜디오</strong>)
+  RisuAI · PocketRisu 채팅 안에 70여 종의 PC·모바일 디스플레이 창과 NovelAI V5 / V4.5 삽화 생성 엔진을 경량 Zero-Lag UI로 구현하는 통합 플러그인 (<code>v0.9.6 베타 테스트</code> · <strong>PocketRisu 모바일 설정창 &amp; 세로 이미지 전체 출력</strong> · <strong>4모듈 완전 분리</strong> · <strong>V5 Danbooru 태거 &amp; 심즈4 의상 슬롯</strong> · <strong>3단 삽화 이미지 스튜디오</strong>)
 </p>
 
 ---
@@ -56,7 +56,7 @@ https://raw.githubusercontent.com/MiroseVenner/MiroseV-ChangNaem/main/dist/cnui.
   - RisuPotify 스타일 단일 컬럼 설정 창 & 4종 화면 테마(`리스포티파이` · `장미서재` · `백합정원` · `블랙앤화이트`) O(1) 즉시 전환 지원.
   - 활성 플랫폼만 동적 조립하는 경량 CSS 엔진 + PNG 스프라이트 시트 + 초경량 모드 지원.
   - 타 테마 플러그인(장미서재·백합정원 등) 및 외부 삽화 모듈(아르곤·카본 등)과의 공존 보호 계층 내장.
-- **NovelAI V5 / V4.5 삽화 생성 엔진 (v0.9.5, 기본 OFF · Zero-Cost)**:
+- **NovelAI V5 / V4.5 삽화 생성 엔진 (v0.9.6, 기본 OFF · Zero-Cost)**:
   - 기능을 끄면 API 호출·추가 CSS·IPC 비용 0.
   - 켜면 `createInlay` + `{{inlay::id}}` 0-IPC 즉시 렌더링과 3중 영구 복원(`readInlay` → `readImage` → `getLocalPluginStorage()`), 4모듈 분리 구조(문법/분위기/삽화 지시/그림 자산 폴백 보관함)로 쾌적하게 동작.
   - **V5 Danbooru 태거 & 심즈4 의상 슬롯**: 봇 카드·로어북 AI 외형 자동 추출, 4파트 외형 태그(체형·외형·악세서리·네거티브), 8종 기본 + 커스텀 심즈4 의상 슬롯, 다중 캐릭터 좌표(`use_coords`), 구도·소품 연속성, 커뮤니티 이미지-퍼스트 지침 지원.
