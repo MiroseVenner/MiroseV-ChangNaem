@@ -80,7 +80,12 @@
     });
     const mediaHtml = naiSlots.join('') + hoistedEmbeds.join('') + media.map(m=>`<div class="cnui-soc-media"><i class="cnui-sp cnui-sp-msg-photo" aria-hidden="true"></i><span>${socEsc(m)}</span></div>`).join('');
     const quoteHtml = quotes.map(q=>`<div class="cnui-soc-quote"><b>${socEsc(q.who)}</b><p>${socHighlightText(q.content, query)}</p></div>`).join('');
-    return {textHtml: hoistEmbeds ? renderedParts.filter(Boolean).join('<br>') : renderedParts.join(''), mediaHtml, quoteHtml};
+    const mediaFirst = /^\s*[\[［]\s*(?:🖼|(?:사진|이미지|Photo|Image|영상|동영상|Video)\s*[:：])/i.test(String(body || ''));
+    return {textHtml: hoistEmbeds ? renderedParts.filter(Boolean).join('<br>') : renderedParts.join(''), mediaHtml, quoteHtml, mediaFirst};
+  }
+  function socRenderBodyAndMedia(blk, bodyCls){
+    const textDiv = blk.textHtml ? `<div class="${bodyCls}">${blk.textHtml}</div>` : '';
+    return blk.mediaFirst ? `${blk.mediaHtml}${textDiv}${blk.quoteHtml}` : `${textDiv}${blk.quoteHtml}${blk.mediaHtml}`;
   }
   function socParseAuthorMeta(rawAuthor){
     let author = String(rawAuthor || '').trim();
@@ -202,8 +207,8 @@
       const vwCnt = Math.max(lkCnt * 7, 120 + (h % 9800));
       const handleStr = it.handle || ('@' + it.author.replace(/[^A-Za-z0-9_]/g,'').toLowerCase() || '@user');
       const stamp = isReply ? '답글' : `${1 + (h % 52)}분`;
-      const {textHtml, mediaHtml, quoteHtml} = socExtractInlineBlocks(it.body, meta.query, 'x', 'mild_wide', ordRef);
-      return `<article class="cnui-soc-x-item${isReply?' cnui-soc-x-reply':''}">${socAvatar(it.author, isReply?'cnui-soc-av cnui-soc-av-sm':'cnui-soc-av')}<div class="cnui-soc-x-main"><div class="cnui-soc-x-meta"><strong>${socEsc(it.author)}</strong>${socVerifiedIcon(it.verified)}<span>${socEsc(handleStr)} · ${stamp}</span></div><div class="cnui-soc-x-body">${textHtml}</div>${quoteHtml}${mediaHtml}<div class="cnui-soc-x-bar"><span><i class="cnui-sp cnui-sp-soc-comment"></i>${socFmt(repCnt)}</span><span><i class="cnui-sp cnui-sp-soc-retweet"></i>${socFmt(rtCnt)}</span><span><i class="cnui-sp cnui-sp-msg-heart"></i>${socFmt(lkCnt)}</span><span>👁 ${socFmt(vwCnt)}</span></div></div></article>`;
+      const blk = socExtractInlineBlocks(it.body, meta.query, 'x', 'mild_wide', ordRef);
+      return `<article class="cnui-soc-x-item${isReply?' cnui-soc-x-reply':''}">${socAvatar(it.author, isReply?'cnui-soc-av cnui-soc-av-sm':'cnui-soc-av')}<div class="cnui-soc-x-main"><div class="cnui-soc-x-meta"><strong>${socEsc(it.author)}</strong>${socVerifiedIcon(it.verified)}<span>${socEsc(handleStr)} · ${stamp}</span></div>${socRenderBodyAndMedia(blk, 'cnui-soc-x-body')}<div class="cnui-soc-x-bar"><span><i class="cnui-sp cnui-sp-soc-comment"></i>${socFmt(repCnt)}</span><span><i class="cnui-sp cnui-sp-soc-retweet"></i>${socFmt(rtCnt)}</span><span><i class="cnui-sp cnui-sp-msg-heart"></i>${socFmt(lkCnt)}</span><span>👁 ${socFmt(vwCnt)}</span></div></div></article>`;
     };
     const bodyHtml = meta.detail && items.length > 1
       ? `<div class="cnui-soc-x-root">${renderPost(items[0], false)}</div><div class="cnui-soc-x-div">답글 ${items.length - 1}개</div>${items.slice(1).map(x=>renderPost(x, true)).join('')}`
@@ -235,7 +240,7 @@
     const rowsHtml = items.map(it=>{
       const h = socHash(it.author + it.body);
       const likes = it.count !== null ? it.count : (5 + (h % 95));
-      const {textHtml, mediaHtml, quoteHtml} = socExtractInlineBlocks(it.body, meta.query, k, 'mild_wide', ordRef);
+      const blk = socExtractInlineBlocks(it.body, meta.query, k, 'mild_wide', ordRef);
       const badges = [
         socVerifiedIcon(it.verified),
         it.tier ? `<span class="cnui-soc-mini-chip">${socEsc(it.tier)}</span>` : '',
@@ -245,7 +250,7 @@
       const actHtml = k === 'pornhub'
         ? `<div class="cnui-soc-sub-acts"><span><i class="cnui-sp cnui-sp-yt-thumb-up"></i>${socFmt(likes)}</span><span><i class="cnui-sp cnui-sp-yt-thumb-down"></i></span><span>답글</span></div>`
         : `<div class="cnui-soc-sub-acts"><span><i class="cnui-sp cnui-sp-msg-heart"></i>${socFmt(likes)}</span><span>답글</span></div>`;
-      return `<article class="cnui-soc-sub-item${it.isReply?' cnui-soc-sub-reply':''}">${socAvatar(it.author,'cnui-soc-av cnui-soc-av-sm')}<div class="cnui-soc-sub-main"><div class="cnui-soc-sub-meta"><strong>${socEsc(it.author)}</strong>${badges}</div><div class="cnui-soc-sub-body">${textHtml}</div>${mediaHtml}${quoteHtml}${actHtml}</div></article>`;
+      return `<article class="cnui-soc-sub-item${it.isReply?' cnui-soc-sub-reply':''}">${socAvatar(it.author,'cnui-soc-av cnui-soc-av-sm')}<div class="cnui-soc-sub-main"><div class="cnui-soc-sub-meta"><strong>${socEsc(it.author)}</strong>${badges}</div>${socRenderBodyAndMedia(blk, 'cnui-soc-sub-body')}${actHtml}</div></article>`;
     }).join('');
     const logoMark = k === 'pornhub' ? '<span class="cnui-soc-ph-logo">Porn<b>hub</b></span>' : `<strong>${brandMap[k]}</strong>`;
     return `<section class="cnui-soc-card cnui-soc-${k}" aria-label="${brandMap[k]} 피드"><header class="cnui-soc-head cnui-soc-head-${k}"><span class="cnui-soc-brand">${logoMark}</span><span class="cnui-soc-topic">${k==='patreon'?'CREATOR FEED':k==='rplay'?'AUDIO / ASMR':k==='pornhub'?'VIDEO COMMENTS':'CREATOR POST'}</span></header>${searchBar}${heroHtml}<div class="cnui-soc-sub-list">${rowsHtml}</div></section>\n`;
@@ -395,7 +400,9 @@
       ? `<details class="cnui-soc-replies cnui-soc-ig-cmts" open><summary class="cnui-soc-replies-btn">댓글 ${comments.length}개 보기</summary><div class="cnui-soc-replies-list">${comments.map(c => {
           const cb = socExtractInlineBlocks(c.body, meta.query, 'instagram', 'square', ordRef);
           const cAuthor = c.handle || c.author;
-          return `<div class="cnui-soc-ig-reply${c.isReply ? ' is-reply' : ''}"><div class="cnui-soc-ig-reply-line"><b>${socEsc(cAuthor)}</b>${socVerifiedIcon(c.verified)}<span>${cb.textHtml}</span></div>${cb.mediaHtml}${cb.quoteHtml}</div>`;
+          return cb.mediaFirst
+            ? `<div class="cnui-soc-ig-reply${c.isReply ? ' is-reply' : ''}"><div class="cnui-soc-ig-reply-line"><b>${socEsc(cAuthor)}</b>${socVerifiedIcon(c.verified)}</div>${cb.mediaHtml}${cb.textHtml ? `<div class="cnui-soc-ig-reply-line"><span>${cb.textHtml}</span></div>` : ''}${cb.quoteHtml}</div>`
+            : `<div class="cnui-soc-ig-reply${c.isReply ? ' is-reply' : ''}"><div class="cnui-soc-ig-reply-line"><b>${socEsc(cAuthor)}</b>${socVerifiedIcon(c.verified)}<span>${cb.textHtml}</span></div>${cb.mediaHtml}${cb.quoteHtml}</div>`;
         }).join('')}</div></details>`
       : '';
 
@@ -423,7 +430,7 @@
     const displayName = am.author || rawAuthor;
     const handleStr = am.handle || (displayName.startsWith('@') ? displayName : ('@' + (displayName.replace(/[^A-Za-z0-9_]/g,'').toLowerCase() || 'user')));
     const ordRef = { n: 0 };
-    const { textHtml, mediaHtml, quoteHtml } = socExtractInlineBlocks(bodyText, meta.query, 'x', 'mild_wide', ordRef);
+    const xPostBlk = socExtractInlineBlocks(bodyText, meta.query, 'x', 'mild_wide', ordRef);
 
     const h = socHash(displayName + bodyText);
     const rtVal = info.reposts || socFmt(18 + ((h >>> 3) % 480));
@@ -442,7 +449,7 @@
           const cVw = Math.max(cLk * 6, 80 + (ch % 4200));
           const cHandle = c.handle || ('@' + (c.author.replace(/[^A-Za-z0-9_]/g,'').toLowerCase() || 'user'));
           const cb = socExtractInlineBlocks(c.body, meta.query, 'x', 'mild_wide', ordRef);
-          return `<article class="cnui-soc-x-item${c.isReply ? ' cnui-soc-x-reply' : ''}">${socAvatar(c.author, c.isReply ? 'cnui-soc-av cnui-soc-av-sm' : 'cnui-soc-av')}<div class="cnui-soc-x-main"><div class="cnui-soc-x-meta"><strong>${socEsc(c.author)}</strong>${socVerifiedIcon(c.verified)}<span>${socEsc(cHandle)} · ${c.isReply ? '답글' : `${1 + (ch % 45)}분`}</span></div><div class="cnui-soc-x-body">${cb.textHtml}</div>${cb.quoteHtml}${cb.mediaHtml}<div class="cnui-soc-x-bar"><span><i class="cnui-sp cnui-sp-soc-comment"></i>${socFmt(cRep)}</span><span><i class="cnui-sp cnui-sp-soc-retweet"></i>${socFmt(cRt)}</span><span><i class="cnui-sp cnui-sp-msg-heart"></i>${socFmt(cLk)}</span><span>👁 ${socFmt(cVw)}</span></div></div></article>`;
+          return `<article class="cnui-soc-x-item${c.isReply ? ' cnui-soc-x-reply' : ''}">${socAvatar(c.author, c.isReply ? 'cnui-soc-av cnui-soc-av-sm' : 'cnui-soc-av')}<div class="cnui-soc-x-main"><div class="cnui-soc-x-meta"><strong>${socEsc(c.author)}</strong>${socVerifiedIcon(c.verified)}<span>${socEsc(cHandle)} · ${c.isReply ? '답글' : `${1 + (ch % 45)}분`}</span></div>${socRenderBodyAndMedia(cb, 'cnui-soc-x-body')}<div class="cnui-soc-x-bar"><span><i class="cnui-sp cnui-sp-soc-comment"></i>${socFmt(cRep)}</span><span><i class="cnui-sp cnui-sp-soc-retweet"></i>${socFmt(cRt)}</span><span><i class="cnui-sp cnui-sp-msg-heart"></i>${socFmt(cLk)}</span><span>👁 ${socFmt(cVw)}</span></div></div></article>`;
         }).join('')
       : '';
 
@@ -452,7 +459,7 @@
       `${searchBar}` +
       `<article class="cnui-soc-x-detail">` +
       `<div class="cnui-soc-x-detail-top">${socAvatar(displayName, 'cnui-soc-av')}<div class="cnui-soc-x-detail-who"><strong>${socEsc(displayName)}${socVerifiedIcon(am.verified)}</strong><span>${socEsc(handleStr)}</span></div><span class="cnui-soc-x-follow">팔로우</span></div>` +
-      `<div class="cnui-soc-x-detail-body">${textHtml}</div>${quoteHtml}${mediaHtml}` +
+      `${socRenderBodyAndMedia(xPostBlk, 'cnui-soc-x-detail-body')}` +
       `<div class="cnui-soc-x-detail-time">${socEsc(stampStr)} · <b>${socEsc(vwVal)}</b> 조회수</div>` +
       `<div class="cnui-soc-x-metrics"><span><b>${socEsc(rtVal)}</b> 재게시</span><span><b>${socEsc(qtVal)}</b> 인용</span><span><b>${socEsc(lkVal)}</b> 마음에 들어요</span><span><b>${socEsc(bmVal)}</b> 북마크</span></div>` +
       `<div class="cnui-soc-x-bar cnui-soc-x-detail-bar"><span><i class="cnui-sp cnui-sp-soc-comment"></i>${socFmt(comments.length)}</span><span><i class="cnui-sp cnui-sp-soc-retweet"></i></span><span><i class="cnui-sp cnui-sp-msg-heart"></i></span><span><i class="cnui-sp cnui-sp-soc-bookmark"></i></span><span><i class="cnui-sp cnui-sp-soc-share"></i></span></div>` +
@@ -488,7 +495,7 @@
     }
 
     const ordRef = { n: 0 };
-    const { textHtml, mediaHtml, quoteHtml } = socExtractInlineBlocks(bodyText, meta.query, k, 'mild_wide', ordRef);
+    const subPostBlk = socExtractInlineBlocks(bodyText, meta.query, k, 'mild_wide', ordRef);
     const h = socHash(creatorName + titleStr + bodyText);
     const likesStr = info.likes || socFmt(64 + (h % 1400));
     const stampStr = info.stamp || `${1 + (h % 12)}시간 전`;
@@ -509,7 +516,7 @@
             it.locked ? `<span class="cnui-soc-mini-chip cnui-soc-chip-lock"><i class="cnui-sp cnui-sp-soc-lock"></i>${socEsc(it.ppv||'잠금')}</span>` : '',
             it.tip ? `<span class="cnui-soc-mini-chip cnui-soc-chip-tip"><i class="cnui-sp cnui-sp-soc-tip"></i>${socEsc(it.tip)}</span>` : '',
           ].filter(Boolean).join('');
-          return `<article class="cnui-soc-sub-item${it.isReply ? ' cnui-soc-sub-reply' : ''}">${socAvatar(it.author,'cnui-soc-av cnui-soc-av-sm')}<div class="cnui-soc-sub-main"><div class="cnui-soc-sub-meta"><strong>${socEsc(it.author)}</strong>${badges}</div><div class="cnui-soc-sub-body">${cb.textHtml}</div>${cb.mediaHtml}${cb.quoteHtml}<div class="cnui-soc-sub-acts"><span><i class="cnui-sp cnui-sp-msg-heart"></i>${socFmt(likes)}</span><span>답글</span></div></div></article>`;
+          return `<article class="cnui-soc-sub-item${it.isReply ? ' cnui-soc-sub-reply' : ''}">${socAvatar(it.author,'cnui-soc-av cnui-soc-av-sm')}<div class="cnui-soc-sub-main"><div class="cnui-soc-sub-meta"><strong>${socEsc(it.author)}</strong>${badges}</div>${socRenderBodyAndMedia(cb, 'cnui-soc-sub-body')}<div class="cnui-soc-sub-acts"><span><i class="cnui-sp cnui-sp-msg-heart"></i>${socFmt(likes)}</span><span>답글</span></div></div></article>`;
         }).join('')}</div>`
       : '';
 
@@ -518,7 +525,7 @@
       `${searchBar}${heroHtml}` +
       `<article class="cnui-soc-sub-post">` +
       `<div class="cnui-soc-sub-post-who">${socAvatar(creatorName,'cnui-soc-av cnui-soc-av-sm')}<div class="cnui-soc-sub-post-meta"><strong>${socEsc(creatorName)}${socVerifiedIcon(am.verified)}</strong><span>${socEsc(stampStr)}</span></div></div>` +
-      `<div class="cnui-soc-sub-post-body">${textHtml}</div>${mediaHtml}${quoteHtml}` +
+      `${socRenderBodyAndMedia(subPostBlk, 'cnui-soc-sub-post-body')}` +
       `<div class="cnui-soc-sub-post-acts"><span><i class="cnui-sp cnui-sp-msg-heart"></i>${socEsc(likesStr)}</span><span><i class="cnui-sp cnui-sp-soc-comment"></i>${socFmt(comments.length)}</span>${supportBtn}</div>` +
       `</article>${commentsHtml}</section>\n`;
   }

@@ -1,6 +1,32 @@
   // CHZZK presentation extension (screenshot-based). Keep the 1.1/1.2 input syntax unchanged.
   // Scoped to CHZZK alone; no changes to RisuAI lorebook or other platform renderers.
-  const CHZZK_CHAT_HEADER = /^\[(?:CHZZK|치지직|네이버\s*치지직|Naver\s*CHZZK)\s+(?:방송\s*(?:CHAT|채팅창?|채팅)|Live\s*Chat|LIVECHAT|라이브\s*(?:CHAT|채팅창?|채팅)|실시간\s*채팅|스트림\s*채팅|Stream\s*Chat)\]$/i;
+  const CHZZK_CHAT_HEADER = /^\[(?:CHZZK|치지직|네이버\s*치지직|Naver\s*CHZZK)\s+(?:방송(?:\s*(?:CHAT|채팅창?|채팅))?|Live(?:\s*Chat)?|LIVECHAT|라이브(?:\s*(?:CHAT|채팅창?|채팅))?|실시간\s*채팅|스트림(?:\s*채팅)?|Stream(?:\s*Chat)?)(?:\|([^\]]+))?\]$/i;
+  function cnuiParseStreamHeaderMeta(optStr){
+    const res={title:'',viewers:'',mode:'',likes:''};
+    if(!optStr)return res;
+    for(const seg of String(optStr).split('|').map(x=>x.trim()).filter(Boolean)){
+      const vm=/^(?:시청자|동접|viewers?)\s*[=：:]\s*(.+)$/i.exec(seg);
+      const tm=/^(?:제목|방제|title)\s*[=：:]\s*(.+)$/i.exec(seg);
+      const lm=/^(?:좋아요|하트|탭탭|likes?)\s*[=：:]\s*(.+)$/i.exec(seg);
+      const mm=/^(?:모드|mode)\s*[=：:]\s*(.+)$/i.exec(seg);
+      if(vm)res.viewers=vm[1].trim();
+      else if(tm)res.title=tm[1].trim();
+      else if(lm)res.likes=lm[1].trim();
+      else if(mm)res.mode=mm[1].trim();
+      else if(/^(?:실시간\s*채팅|상위\s*채팅|Top\s*chat|Live\s*chat)$/i.test(seg))res.mode=seg;
+      else if(/^(?:다크|라이트|dark|light|모바일|PC)$/i.test(seg))continue;
+      else if(/^[\d,.]+\s*(?:명|만|천|K|M)?$/i.test(seg)&&!res.viewers)res.viewers=seg;
+      else if(!res.title)res.title=seg;
+    }
+    return res;
+  }
+  function cnuiNormalizeBulletStreamRow(line){
+    const m=/^-\s+([^:\r\n\[\]]{1,75}?)\s*[:：]\s*(.+)$/.exec(String(line||'').trim());
+    if(!m)return null;
+    const who=m[1].trim();
+    if(!who)return null;
+    return `[${who}: ${m[2]}]`;
+  }
   const CHZZK_DONATION_HEADER = /^\[도네이션\((?:치지직|CHZZK|네이버\s*치지직|Naver\s*CHZZK)\)\s*:/i;
   const CHZZK_MISSION_HEADER = /^\[(?:미션도네이션|미션추가후원|진행중인\s*미션|진행\s*중인\s*미션|미션)\((?:치지직|CHZZK|네이버\s*치지직)\)\|/i;
   const chEsc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
@@ -199,7 +225,9 @@
     let i=0;
     while(i<parts.length){
       const raw=parts[i].trim();
-      if(chHeader(raw)){
+      const chHm=CHZZK_CHAT_HEADER.exec(raw);
+      if(chHm){
+        const hMeta=cnuiParseStreamHeaderMeta(chHm[1]||'');
         let j=i+1,rows=[],missions=[],pinned=[],ranking=null,streamFrames=[],found=false,empty=0;
         while(j<parts.length){
           const line=parts[j].trim();
@@ -207,7 +235,7 @@
           if(chHeader(line) || /^\[(?:SOOP|숲|트위치|Twitch|YouTube|유튜브|Kick|TikTok)\s+(?:방송|Live|라이브)/i.test(line))break;
           if(empty>=2)break;empty=0;
           if(parseCnuiIllustTag(line, { allowLegacy: true })){
-            streamFrames.push(renderCnuiStreamFrame(line,{platformId:allowGeneral?'general':'chzzk',brandLabel:allowGeneral?'LIVE':'CHZZK',viewers:'',title:'',ordinal:streamFrames.length}));
+            streamFrames.push(renderCnuiStreamFrame(line,{platformId:allowGeneral?'general':'chzzk',brandLabel:allowGeneral?'LIVE':'CHZZK',viewers:hMeta.viewers,title:hMeta.title,ordinal:streamFrames.length}));
             found=true;j++;continue;
           }
           const pin=/^\[(?:고정\s*메시지|상단\s*고정)\s*:\s*(.*?)\]$/.exec(line);
@@ -233,7 +261,8 @@
           }
           const rank=chRank(line);
           if(rank){ranking=rank;found=true;j++;continue;}
-          const don=chDonation(line,true),sub=chSubEvent(line,true),fund=chFund(line,true),row=chChatRow(line);
+          const bullet=cnuiNormalizeBulletStreamRow(line);
+          const don=chDonation(line,true),sub=chSubEvent(line,true),fund=chFund(line,true),row=chChatRow(line)||(bullet?chChatRow(bullet):null);
           if(don||sub||fund||row){rows.push(don||sub||fund||row);found=true;j++;continue;}
           if(chIsSpecial(line) || /^\[/.test(line))break;
           break;
@@ -256,7 +285,7 @@
 
   // SOOP-only presentation layer. Keep legacy 1.1 grammar and all CHZZK/community
   // renderers intact; no lorebook changes and no outbound assets or network calls.
-  const SOOP_CHAT_HEADER=/^\[(?:SOOP|숲|아프리카\s*(?:TV|티비)|Afreeca\s*TV)\s+(?:방송\s*(?:CHAT|채팅창?|채팅)|Live\s*Chat|LIVECHAT|라이브\s*(?:CHAT|채팅창?|채팅)|실시간\s*채팅|스트림\s*채팅|Stream\s*Chat)\]$/i;
+  const SOOP_CHAT_HEADER=/^\[(?:SOOP|숲|아프리카\s*(?:TV|티비)|Afreeca\s*TV)\s+(?:방송(?:\s*(?:CHAT|채팅창?|채팅))?|Live(?:\s*Chat)?|LIVECHAT|라이브(?:\s*(?:CHAT|채팅창?|채팅))?|실시간\s*채팅|스트림(?:\s*채팅)?|Stream(?:\s*Chat)?)(?:\|([^\]]+))?\]$/i;
   const SOOP_ID='(?:SOOP|숲|아프리카\\s*(?:TV|티비)|Afreeca\\s*TV)';
   const spEsc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
   // SOOP donation value contract (viewer-perceived value, NOT checkout price):
@@ -458,15 +487,17 @@
     const lines=text.replace(/\r\n?/g,'\n').match(/[^\n]*\n|[^\n]+$/g)||[],out=[];
     for(let i=0;i<lines.length;){
       const entry=lines[i].trim();
-      if(SOOP_CHAT_HEADER.test(entry)){
+      const spHm=SOOP_CHAT_HEADER.exec(entry);
+      if(spHm){
+        const hMeta=cnuiParseStreamHeaderMeta(spHm[1]||'');
         let j=i+1,empty=0,rows=[],missions=[],rank='',promos=[],theme=null,quick=null,streamFrames=[],found=false;
         for(;j<lines.length;){
           const line=lines[j].trim();
           if(!line){empty++;j++;if(empty>=2)break;continue;}
-          if(empty>=2||SOOP_CHAT_HEADER.test(line)||CHZZK_CHAT_HEADER.test(line)||/^\[(?:트위치|Twitch|유튜브|YouTube|Kick|TikTok)\s+(?:방송|Live)/i.test(line))break;
+          if(empty>=2||SOOP_CHAT_HEADER.test(line)||CHZZK_CHAT_HEADER.test(line)||/^\[(?:트위치|Twitch|유튜브|YouTube|Kick|TikTok)\s+(?:방송|Live|라이브)/i.test(line))break;
           empty=0;
           if(parseCnuiIllustTag(line, { allowLegacy: true })){
-            streamFrames.push(renderCnuiStreamFrame(line,{platformId:'soop',brandLabel:'SOOP',viewers:'',title:theme?.[0]||'',ordinal:streamFrames.length}));
+            streamFrames.push(renderCnuiStreamFrame(line,{platformId:'soop',brandLabel:'SOOP',viewers:hMeta.viewers,title:theme?.[0]||hMeta.title,ordinal:streamFrames.length}));
             found=true;j++;continue;
           }
           // SOOP has no pinned message feature; silently ignore if present in input
@@ -488,7 +519,8 @@
             }
             missions.push(mission.html);found=true;j=mission.next;continue;
           }
-          const ev=spSubGift(line,true)||spSubscription(line,true)||spGoal(line,true)||spDonation(line,true)||spNotice(line)||spChatRow(line);
+          const bullet=cnuiNormalizeBulletStreamRow(line);
+          const ev=spSubGift(line,true)||spSubscription(line,true)||spGoal(line,true)||spDonation(line,true)||spNotice(line)||spChatRow(line)||(bullet?spChatRow(bullet):null);
           if(ev){rows.push(ev);found=true;j++;continue;}
           break;
         }
@@ -506,7 +538,7 @@
 
   // Twitch-only presentation layer. Does not change v1.0/v1.1 input grammar,
   // lorebooks, settings or the legacy renderer used by other platforms.
-  const TW_HEADER=/^\[(?:Twitch|트위치)\s+(?:방송\s*(?:CHAT|채팅창?|채팅)|Live\s*Chat|LIVECHAT|라이브\s*(?:CHAT|채팅창?|채팅)|실시간\s*채팅|스트림\s*채팅|Stream\s*Chat)\]$/i;
+  const TW_HEADER=/^\[(?:Twitch|트위치)\s+(?:방송(?:\s*(?:CHAT|채팅창?|채팅))?|Live(?:\s*Chat)?|LIVECHAT|라이브(?:\s*(?:CHAT|채팅창?|채팅))?|실시간\s*채팅|스트림(?:\s*채팅)?|Stream(?:\s*Chat)?)(?:\|([^\]]+))?\]$/i;
   const TW_PLATFORM='(?:Twitch|트위치)';
   const twEsc=value=>String(value??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
   const twN=value=>{const m=String(value??'').replace(/,/g,'').match(/\d+(?:\.\d+)?/);return m?Number(m[0]):NaN;};
@@ -720,21 +752,24 @@
     const pieces=text.replace(/\r\n?/g,'\n').match(/[^\n]*\n|[^\n]+$/g)||[],output=[];
     for(let i=0;i<pieces.length;){
       const raw=pieces[i].trim();
-      if(TW_HEADER.test(raw)){
+      const twHm=TW_HEADER.exec(raw);
+      if(twHm){
+        const hMeta=cnuiParseStreamHeaderMeta(twHm[1]||'');
         let j=i+1,blanks=0,rank='',pins=[],goals=[],rows=[],notice='',streamFrames=[],found=false;
         while(j<pieces.length){const item=pieces[j].trim();
           if(!item){blanks++;j++;if(blanks>=2)break;continue;}
           if(blanks>=2||TW_HEADER.test(item)||/^\[(?:치지직|CHZZK|SOOP|숲|아프리카|일반|가상|유튜브|YouTube|Kick|TikTok)\s+(?:방송|Live|라이브)/i.test(item))break;
           blanks=0;
           if(parseCnuiIllustTag(item, { allowLegacy: true })){
-            streamFrames.push(renderCnuiStreamFrame(item,{platformId:'twitch',brandLabel:'Twitch',viewers:'',title:'',ordinal:streamFrames.length}));
+            streamFrames.push(renderCnuiStreamFrame(item,{platformId:'twitch',brandLabel:'Twitch',viewers:hMeta.viewers,title:hMeta.title,ordinal:streamFrames.length}));
             found=true;j++;continue;
           }
           const pin=/^\[(?:고정\s*메시지|상단\s*고정|트위치\s*공지)\s*:\s*([^\]]+)\]$/i.exec(item);
           if(pin){pins.push(pin[1]);found=true;j++;continue;}
           const r=twRanking(item);if(r){rank=r;found=true;j++;continue;}
           const mode=/^\[트위치\s*모드\s*[:|]\s*([^\]]+)\]$/i.exec(item);if(mode){notice=mode[1];found=true;j++;continue;}
-          const ev=twEvent(item)||twRow(item);
+          const bullet=cnuiNormalizeBulletStreamRow(item);
+          const ev=twEvent(item)||twRow(item)||(bullet?twRow(bullet):null);
           if(!ev)break;
           rows.push(ev);found=true;j++;
         }
@@ -751,12 +786,13 @@
   // explicitly labelled as generic/virtual are translated into CHZZK's shared
   // rendering grammar. HTML classes are then re-namespaced to general-*.
   const GENERAL_ID='(?:일반(?:[·\\s/-]*가상)?(?:\\s*플랫폼)?|가상|가상\\s*플랫폼|가상\\s*방송|기타\\s*방송|라이브|Virtual(?:\\s*Stream(?:ing)?)?|Generic(?:\\s*Stream(?:ing)?)?)';
-  const GENERAL_CHAT_HEADER=new RegExp('^\\['+GENERAL_ID+'\\s+(?:방송\\s*(?:CHAT|채팅창?|채팅)|Live\\s*Chat|LIVECHAT|라이브\\s*(?:CHAT|채팅창?|채팅)|실시간\\s*채팅|스트림\\s*채팅|Stream\\s*Chat)\\]$','i');
+  const GENERAL_CHAT_HEADER=new RegExp('^\\['+GENERAL_ID+'\\s+(?:방송(?:\\s*(?:CHAT|채팅창?|채팅))?|Live(?:\\s*Chat)?|LIVECHAT|라이브(?:\\s*(?:CHAT|채팅창?|채팅))?|실시간\\s*채팅|스트림(?:\\s*채팅)?|Stream(?:\\s*Chat)?)(?:\\|([^\\]]+))?\\]$','i');
   const GENERAL_EVENT=new RegExp('^\\[(?:도네이션|후원|구독|멤버십|구독권?선물|멤버십선물|미션도네이션|미션추가후원|진행중인\\s*미션|진행\\s*중인\\s*미션|미션|모금|모금목표|도네이션바)\\('+GENERAL_ID+'\\)','i');
   const GENERAL_BROADCAST_BOUNDARY=/^\[(?:치지직|CHZZK|SOOP|숲|아프리카(?:TV|티비)|Twitch|트위치|YouTube|유튜브|Kick|TikTok)\s+(?:방송|Live|Stream|라이브)/i;
   const generalCanonical=name=>new RegExp('^\\[(도네이션|후원|구독|멤버십|구독권?선물|멤버십선물|미션도네이션|미션추가후원|진행중인\\s*미션|진행\\s*중인\\s*미션|미션|모금|모금목표|도네이션바)\\('+GENERAL_ID+'\\)','i').exec(name);
   function generalNormalize(line){
-    if(GENERAL_CHAT_HEADER.test(line))return '[치지직 방송 CHAT]';
+    const gm=GENERAL_CHAT_HEADER.exec(line);
+    if(gm)return '[치지직 방송 CHAT'+(gm[1]?'|'+gm[1]:'')+']';
     // Map the two shared viewer-status abbreviations to the CHZZK-like generic badges.
     const role=/^(\[[^:\]\n]{1,80})\((F|열)\)(\s*:\s*[^\]\n]*\])$/i.exec(line);
     if(role)return role[1]+'('+(role[2].toLowerCase()==='f'?'팔로워':'구독')+')'+role[3];
@@ -836,7 +872,7 @@
   const LEGACY_GENERIC_ROW=/^\[([^:\]\n]{1,75})\s*:\s*([^\]\n]*)\]$/;
   const LEGACY_RESERVED=/^(?:도네이션|후원|모금|미션|구독|멤버십|고정\s*메시지|미션내용|도네이션바|채팅금지|주간\s*후원|관리자\s*전용\s*알림|매니저\s*공지|상단\s*고정|방송\s*공지)/i;
   const LEGACY_ANY_HEADER=/^\[(?:치지직|CHZZK|SOOP|숲|아프리카(?:TV|티비)|AfreecaTV|Twitch|트위치|YouTube|유튜브|Kick|TikTok|일반|가상|라이브|Virtual|Generic)\s+(?:방송|Live|Stream|라이브)/i;
-  const LEGACY_BLOCK_BOUNDARY=/^\[(?:카카오톡|라인|네이버\s*라인|LINE|텔레그램|Telegram|TG|iOS\s*문자|아이폰\s*문자|아이메시지|iMessage|안드로이드\s*문자|갤럭시\s*문자|삼성\s*문자|Android\s*문자|Android\s*Messages|Samsung\s*Messages|문자메시지|문자|인스타그램\s*DM|X\s*DM|ChatGPT|Gemini|Claude|Grok|Discord|디스코드|WhatsApp|메신저|디시인사이드|아카라이브|에펨코리아|펨코|FMKOREA|네이버카페|루리웹|Reddit|레딧|4chan|A챤네루|X\||Twitter\|)/i;
+  const LEGACY_BLOCK_BOUNDARY=/^\[(?:카카오톡|라인|네이버\s*라인|LINE|텔레그램|Telegram|TG|iOS\s*문자|아이폰\s*문자|아이메시지|iMessage|안드로이드\s*문자|갤럭시\s*문자|삼성\s*문자|Android\s*문자|Android\s*Messages|Samsung\s*Messages|문자메시지|문자|인스타그램\s*DM|X\s*DM|ChatGPT|Gemini|Claude|Grok|Discord|디스코드|WhatsApp|메신저|디시인사이드|아카라이브|에펨코리아|펨코|FMKOREA|네이버카페|루리웹|Reddit|레딧|4chan|A챤네루|X\||Twitter\||비너스\s*신성\s*중계\s*CHAT)/i;
   function legacyGenericChatLine(raw){
     const single=LEGACY_GENERIC_SINGLE.exec(raw);
     if(single)return {line:'['+single[1].trim()+': '+single[2]+']',single:true};

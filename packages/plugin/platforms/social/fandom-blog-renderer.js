@@ -120,23 +120,35 @@
       }
       if (cnuiHasIllustCandidate(t) && typeof CNUI_ILLUST_TAG_RE !== 'undefined') {
         const re = cnuiIllustScanRe();
-        const slots = [];
-        const stripped = t.replace(re, (whole) => {
-          if (!whole.includes('🖼') && !parseCnuiIllustTag(whole, { allowLegacy: true })) return whole;
-          slots.push(renderSlot(whole));
-          return '';
-        }).trim();
-        if (slots.length) {
-          if (stripped) textBuf.push(stripped);
-          flush();
-          out.push(slots.join(''));
+        let cur = 0, matched = false, m;
+        while ((m = re.exec(t))) {
+          if (!m[0].includes('🖼') && !parseCnuiIllustTag(m[0], { allowLegacy: true })) continue;
+          matched = true;
+          const before = t.slice(cur, m.index).trim();
+          if (before) { textBuf.push(before); flush(); }
+          else flush();
+          out.push(renderSlot(m[0]));
+          cur = m.index + m[0].length;
+        }
+        if (matched) {
+          const tail = t.slice(cur).trim();
+          if (tail) textBuf.push(tail);
           continue;
         }
       }
-      const med = /^\[(사진|이미지|영상|일러스트|만화|포토)\s*[:：]\s*([^\]]+)\]$/.exec(t);
-      if (med) {
-        flush();
-        out.push(`<div class="cnui-fb-media"><span class="cnui-fb-media-kind">${fbEsc(med[1])}</span><span class="cnui-fb-media-cap">${fbInline(med[2].trim())}</span></div>`);
+      const medInlineRe = /\[(사진|이미지|영상|일러스트|만화|포토)\s*[:：]\s*([^\]]+)\]/g;
+      if (medInlineRe.test(t)) {
+        medInlineRe.lastIndex = 0;
+        let cur = 0, m;
+        while ((m = medInlineRe.exec(t))) {
+          const before = t.slice(cur, m.index).trim();
+          if (before) { textBuf.push(before); flush(); }
+          else flush();
+          out.push(`<div class="cnui-fb-media"><span class="cnui-fb-media-kind">${fbEsc(m[1])}</span><span class="cnui-fb-media-cap">${fbInline(m[2].trim())}</span></div>`);
+          cur = m.index + m[0].length;
+        }
+        const tail = t.slice(cur).trim();
+        if (tail) textBuf.push(tail);
         continue;
       }
       const qt = /^\[인용\s*[:：]\s*([^\]]+)\]$/.exec(t);

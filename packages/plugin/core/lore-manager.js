@@ -1,7 +1,7 @@
   const CATALOG_NAMESPACE = 'icui124_lore_catalog';
   const CNUI_LORE_MODULE_ID = 'cnui-lorebook-module-v1';
   const CNUI_LORE_NAMESPACE = 'cnui_lore_catalog';
-  const CNUI_LORE_VERSION = '0.9.8';
+  const CNUI_LORE_VERSION = '0.9.9';
   const CNUI_LORE_MARKS_KEY = 'cnui.loreModuleMarks.v1';
   const CNUI_LEGACY_RENAME_LABEL = '창냄 레거시 모듈(사용자가 수정한적 없다면 삭제해도 됩니다)';
   const CNUI_LORE_COUNTS = {syntax:169,realism:161,total:330};

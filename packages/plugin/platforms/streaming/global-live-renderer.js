@@ -1,8 +1,8 @@
   // Phase 1.9-A: Dedicated Kick & TikTok Live Renderers
   // Pure PNG sprites + lightweight CSS.
-  const KICK_HEADER = /^\[(?:Kick|킥(?:\s*스트리밍)?)\s+(?:방송\s*(?:CHAT|채팅창?|채팅)|Live\s*Chat|LIVECHAT|라이브\s*(?:CHAT|채팅창?|채팅)|실시간\s*채팅|스트림\s*채팅|Stream\s*Chat)(?:\|([^\]]+))?\]$/i;
+  const KICK_HEADER = /^\[(?:Kick|킥(?:\s*스트리밍)?)\s+(?:방송(?:\s*(?:CHAT|채팅창?|채팅))?|Live(?:\s*Chat)?|LIVECHAT|라이브(?:\s*(?:CHAT|채팅창?|채팅))?|실시간\s*채팅|스트림(?:\s*채팅)?|Stream(?:\s*Chat)?)(?:\|([^\]]+))?\]$/i;
   const KICK_ID_RE = '(?:Kick|킥|킥\\s*스트리밍)';
-  const TT_HEADER = /^\[(?:TikTok|틱톡(?:\s*라이브)?)\s+(?:방송\s*(?:CHAT|채팅창?|채팅)|Live\s*Chat|LIVECHAT|라이브\s*(?:CHAT|채팅창?|채팅)|실시간\s*채팅|스트림\s*채팅|Stream\s*Chat)(?:\|([^\]]+))?\]$/i;
+  const TT_HEADER = /^\[(?:(?:TikTok|틱톡)\s+(?:라이브|Live)(?:\s*(?:CHAT|채팅창?|채팅))?|(?:TikTok|틱톡(?:\s*라이브)?)\s+(?:방송(?:\s*(?:CHAT|채팅창?|채팅))?|LIVECHAT|실시간\s*채팅|스트림(?:\s*채팅)?|Stream(?:\s*Chat)?))(?:\|([^\]]+))?\]$/i;
   const TT_ID_RE = '(?:TikTok|틱톡|틱톡\\s*라이브)';
   const GL_OTHER_HEADER = /^\[(?:치지직|CHZZK|SOOP|숲|아프리카\s*(?:TV|티비)|Afreeca\s*TV|Twitch|트위치|YouTube|유튜브|Kick|킥|TikTok|틱톡|라이브|가상플랫폼|일반)\s+(?:방송|Live|Stream|라이브)/i;
   const glEsc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
@@ -73,12 +73,18 @@
       const raw = parts[i].trim();
       const hm = KICK_HEADER.exec(raw);
       if(hm){
-        let viewers = '';
+        let viewers = '', title = '';
         if(hm[1]){
-          for(const seg of hm[1].split('|').map(x=>x.trim()).filter(Boolean)){
-            const kv = /^(?:시청자|동접|viewers?)\s*[=:]\s*(.+)$/i.exec(seg);
-            if(kv) viewers = kv[1].trim();
-            else if(!viewers) viewers = seg;
+          if(typeof cnuiParseStreamHeaderMeta === 'function'){
+            const pm = cnuiParseStreamHeaderMeta(hm[1]);
+            viewers = pm.viewers; title = pm.title;
+          }else{
+            for(const seg of hm[1].split('|').map(x=>x.trim()).filter(Boolean)){
+              const kv = /^(?:시청자|동접|viewers?)\s*[=:]\s*(.+)$/i.exec(seg);
+              if(kv) viewers = kv[1].trim();
+              else if(/^[\d,.]+\s*(?:명|만|천|K|M)?$/i.test(seg) && !viewers) viewers = seg;
+              else if(!title) title = seg;
+            }
           }
         }
         let j = i+1, rows = [], pinned = [], streamFrames = [], found = false, empty = 0;
@@ -88,14 +94,15 @@
           if(KICK_HEADER.test(line) || GL_OTHER_HEADER.test(line))break;
           empty = 0;
           if(parseCnuiIllustTag(line, { allowLegacy: true })){
-            streamFrames.push(renderCnuiStreamFrame(line,{platformId:'kick',brandLabel:'Kick',viewers,title:'',ordinal:streamFrames.length}));
+            streamFrames.push(renderCnuiStreamFrame(line,{platformId:'kick',brandLabel:'Kick',viewers,title,ordinal:streamFrames.length}));
             found=true;j++;continue;
           }
           const pin = /^\[(?:고정\s*메시지|상단\s*고정)\s*:\s*(.*?)\]$/i.exec(line);
           if(pin){pinned.push(pin[1]);found=true;j++;continue;}
           const ev = kickEventCard(line, true);
           if(ev){rows.push(ev);found=true;j++;continue;}
-          const row = kickChatRow(line);
+          const bullet = typeof cnuiNormalizeBulletStreamRow === 'function' ? cnuiNormalizeBulletStreamRow(line) : null;
+          const row = kickChatRow(line) || (bullet ? kickChatRow(bullet) : null);
           if(row){rows.push(row);found=true;j++;continue;}
           break;
         }
@@ -164,14 +171,20 @@
       const raw = parts[i].trim();
       const hm = TT_HEADER.exec(raw);
       if(hm){
-        let viewers = '', likes = '';
+        let viewers = '', likes = '', title = '';
         if(hm[1]){
-          for(const seg of hm[1].split('|').map(x=>x.trim()).filter(Boolean)){
-            const kv = /^(?:시청자|동접|viewers?)\s*[=:]\s*(.+)$/i.exec(seg);
-            const lk = /^(?:좋아요|하트|탭탭|likes?)\s*[=:]\s*(.+)$/i.exec(seg);
-            if(kv) viewers = kv[1].trim();
-            else if(lk) likes = lk[1].trim();
-            else if(!viewers) viewers = seg;
+          if(typeof cnuiParseStreamHeaderMeta === 'function'){
+            const pm = cnuiParseStreamHeaderMeta(hm[1]);
+            viewers = pm.viewers; likes = pm.likes; title = pm.title;
+          }else{
+            for(const seg of hm[1].split('|').map(x=>x.trim()).filter(Boolean)){
+              const kv = /^(?:시청자|동접|viewers?)\s*[=:]\s*(.+)$/i.exec(seg);
+              const lk = /^(?:좋아요|하트|탭탭|likes?)\s*[=:]\s*(.+)$/i.exec(seg);
+              if(kv) viewers = kv[1].trim();
+              else if(lk) likes = lk[1].trim();
+              else if(/^[\d,.]+\s*(?:명|만|천|K|M)?$/i.test(seg) && !viewers) viewers = seg;
+              else if(!title) title = seg;
+            }
           }
         }
         let j = i+1, rows = [], streamFrames = [], found = false, empty = 0;
@@ -181,12 +194,13 @@
           if(TT_HEADER.test(line) || GL_OTHER_HEADER.test(line))break;
           empty = 0;
           if(parseCnuiIllustTag(line, { allowLegacy: true })){
-            streamFrames.push(renderCnuiStreamFrame(line,{platformId:'tiktok',brandLabel:'TikTok LIVE',viewers,title:'',ordinal:streamFrames.length}));
+            streamFrames.push(renderCnuiStreamFrame(line,{platformId:'tiktok',brandLabel:'TikTok LIVE',viewers,title,ordinal:streamFrames.length}));
             found=true;j++;continue;
           }
           const gift = ttGiftPill(line, true);
           if(gift){rows.push(gift);found=true;j++;continue;}
-          const row = ttChatRow(line);
+          const bullet = typeof cnuiNormalizeBulletStreamRow === 'function' ? cnuiNormalizeBulletStreamRow(line) : null;
+          const row = ttChatRow(line) || (bullet ? ttChatRow(bullet) : null);
           if(row){rows.push(row);found=true;j++;continue;}
           break;
         }

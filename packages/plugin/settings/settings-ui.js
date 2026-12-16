@@ -442,6 +442,7 @@
       </header>
       <div class="cn-submodal-body">
         <div class="cn-guide" style="border-color:rgba(245,158,11,.55);background:rgba(245,158,11,.10)"><strong>✨ 베타 최근 업데이트 상세 (v0.9.0 → v${VERSION})</strong>
+• <strong>v0.9.9:</strong> 라이브 방송 축약 헤더(<code>[치지직 방송|제목|시청자=...]</code>·<code>[트위치 방송|...]</code>·<code>[유튜브 라이브|...]</code>·SOOP·Kick·TikTok·일반) 및 방송 블록 내부 <code>- 닉네임: 내용</code> 불릿 채팅 행 파싱 지원, AI 서비스 4종+ 응답 내부 순서 있는/없는 목록(중첩·<code>- 항목: 설명</code>·인라인 굵게/코드 포함) 렌더링 지원, 비너스의 가호 OFF 시 레거시 일반 방송 채팅창 오변환 방지, 게시글·피드·댓글 그림 먼저 + 글 뒤(Image-First) 로어북·예제·렌더러 순서 통일.
 • <strong>v0.9.8:</strong> 글로벌 커뮤니티 3종(Reddit·4chan·A챤네루) 전용 게시글 상세 페이지 신설, 국내 5대 커뮤니티(디시·아카·펨코·네이버카페·루리웹) 작성자 배지·말머리·베댓·개념글 UI 고도화, SNS·팬덤·구독(인스타·X·위버스·스레드·블루스카이·Patreon·OnlyFans·알플레이) 및 다크웹 포럼 목록/상세 듀얼 모드 확장, 전 커뮤니티·SNS·당근 동네생활 댓글 <code>[🖼...]</code> 삽화·인라인 답글 분리 통일.
 • <strong>v0.9.7:</strong> 초기 권한 6종 통합 획득(<code>inlay</code>·<code>sendChat</code> 포함), 부팅 시 미수정 로어북 신버전 자동 덮어씌우기(사용자 편집 보호), 레거시 통합 모듈 자동 개명(<code>창냄 레거시 모듈(사용자가 수정한적 없다면 삭제해도 됩니다)</code>), 로어북/모듈 안내 강화, <code>v0.9.0~v0.9.7</code> 변경 이력 분리.
 • <strong>v0.9.6:</strong> PocketRisu 모바일 설정창 헤더·배지·뷰포트·세이프에어리어 개선 및 세로 이미지 가로 크롭·높이 제한 해제(원본 비율 전체 출력).

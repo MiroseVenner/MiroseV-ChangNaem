@@ -473,7 +473,24 @@
     let bodyBuf=[],bodyNaiOrd=0;
     const flushBodyBuf=()=>{
       const joined=bodyBuf.join('\n').trim();
-      if(joined)bodySegs.push(formatWithForeignEmbeds(joined,seg=>esc(seg).replace(/\r?\n/g,'<br>')));
+      if(joined){
+        if(cnuiHasIllustCandidate(joined)&&typeof CNUI_ILLUST_TAG_RE!=='undefined'){
+          bodySegs.push(formatWithForeignEmbeds(joined,seg=>{
+            const re=cnuiIllustScanRe();
+            let cur=0,acc='',m;
+            while((m=re.exec(seg))){
+              if(!m[0].includes('🖼')&&!parseCnuiIllustTag(m[0],{allowLegacy:true}))continue;
+              if(m.index>cur)acc+=esc(seg.slice(cur,m.index)).replace(/\r?\n/g,'<br>');
+              acc+=renderCnuiIllustSlot(m[0],{platformId:meta.k,layout:'inline',defaultRatio:'mild_wide',ordinal:bodyNaiOrd++});
+              cur=m.index+m[0].length;
+            }
+            if(cur<seg.length)acc+=esc(seg.slice(cur)).replace(/\r?\n/g,'<br>');
+            return acc;
+          }));
+        }else{
+          bodySegs.push(formatWithForeignEmbeds(joined,seg=>esc(seg).replace(/\r?\n/g,'<br>')));
+        }
+      }
       bodyBuf=[];
     };
     for(const bl of body){

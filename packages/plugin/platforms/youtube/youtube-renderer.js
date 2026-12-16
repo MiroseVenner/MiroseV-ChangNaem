@@ -1,7 +1,7 @@
   // Phase 1.9-A: Dedicated YouTube Live Chat & YouTube Video Comments Renderer
   // Pure PNG sprites + Zero-Lag details + lightweight CSS.
   // D09 strictly preserved: ordinary prose like "[YouTube] 일반 문장에서 구독했습니다." is never altered.
-  const YT_LIVE_HEADER = /^\[(?:YouTube(?:\s*Live)?|유튜브(?:\s*라이브)?|YT(?:\s*Live)?)\s+(?:방송\s*(?:CHAT|채팅창?|채팅)|Live\s*Chat|LIVECHAT|라이브\s*(?:CHAT|채팅창?|채팅)|실시간\s*채팅|스트림\s*채팅|Stream\s*Chat)(?:\|([^\]]+))?\]$/i;
+  const YT_LIVE_HEADER = /^\[(?:(?:YouTube|유튜브|YT)\s+(?:라이브|Live)(?:\s*(?:CHAT|채팅창?|채팅))?|(?:YouTube(?:\s*Live)?|유튜브(?:\s*라이브)?|YT(?:\s*Live)?)\s+(?:방송(?:\s*(?:CHAT|채팅창?|채팅))?|LIVECHAT|실시간\s*채팅|스트림(?:\s*채팅)?|Stream(?:\s*Chat)?))(?:\|([^\]]+))?\]$/i;
   const YT_ID_RE = '(?:유튜브|YouTube|Youtube|YT|유튜브\\s*라이브|YouTube\\s*Live)';
   const YT_ANY_OTHER_HEADER = /^\[(?:치지직|CHZZK|SOOP|숲|아프리카\s*(?:TV|티비)|Afreeca\s*TV|Twitch|트위치|Kick|킥|TikTok|틱톡|라이브|가상플랫폼|일반)\s+(?:방송|Live|Stream|라이브)/i;
   const YT_COMMENT_HEADER = /^\[(?:유튜브|YouTube|Youtube)\|([^\]]+)\]$/i;
@@ -149,13 +149,21 @@
       const raw = parts[i].trim();
       const hm = YT_LIVE_HEADER.exec(raw);
       if(hm){
-        const opts = {mode:'상위 채팅', viewers:''};
+        const opts = {mode:'상위 채팅', viewers:'', title:''};
         if(hm[1]){
-          for(const seg of hm[1].split('|').map(x=>x.trim()).filter(Boolean)){
-            const kv = /^(?:시청자|동접|viewers?)\s*[=:]\s*(.+)$/i.exec(seg);
-            if(kv) opts.viewers = kv[1].trim();
-            else if(/^(?:실시간\s*채팅|상위\s*채팅|Top\s*chat|Live\s*chat)$/i.test(seg)) opts.mode = seg;
-            else if(/[\d,]+(?:명|만|천|K|M)?$/.test(seg) && !opts.viewers) opts.viewers = seg;
+          if(typeof cnuiParseStreamHeaderMeta === 'function'){
+            const pm = cnuiParseStreamHeaderMeta(hm[1]);
+            if(pm.mode) opts.mode = pm.mode;
+            if(pm.viewers) opts.viewers = pm.viewers;
+            if(pm.title) opts.title = pm.title;
+          }else{
+            for(const seg of hm[1].split('|').map(x=>x.trim()).filter(Boolean)){
+              const kv = /^(?:시청자|동접|viewers?)\s*[=:]\s*(.+)$/i.exec(seg);
+              if(kv) opts.viewers = kv[1].trim();
+              else if(/^(?:실시간\s*채팅|상위\s*채팅|Top\s*chat|Live\s*chat)$/i.test(seg)) opts.mode = seg;
+              else if(/^[\d,.]+\s*(?:명|만|천|K|M)?$/i.test(seg) && !opts.viewers) opts.viewers = seg;
+              else if(!opts.title) opts.title = seg;
+            }
           }
         }
         let j = i+1, rows = [], pinned = [], streamFrames = [], found = false, empty = 0;
@@ -165,14 +173,15 @@
           if(YT_LIVE_HEADER.test(line) || YT_ANY_OTHER_HEADER.test(line) || YT_COMMENT_HEADER.test(line))break;
           empty = 0;
           if(parseCnuiIllustTag(line, { allowLegacy: true })){
-            streamFrames.push(renderCnuiStreamFrame(line,{platformId:'youtube',brandLabel:'YouTube LIVE',viewers:opts.viewers||'',title:'',ordinal:streamFrames.length}));
+            streamFrames.push(renderCnuiStreamFrame(line,{platformId:'youtube',brandLabel:'YouTube LIVE',viewers:opts.viewers||'',title:opts.title||'',ordinal:streamFrames.length}));
             found=true;j++;continue;
           }
           const pin = /^\[(?:고정\s*메시지|상단\s*고정|고정)\s*:\s*(.*?)\]$/i.exec(line);
           if(pin){pinned.push(pin[1]);found=true;j++;continue;}
           const sc = ytSuperChat(line,true), st = ytSuperSticker(line,true), mem = ytMembership(line,true), gl = ytGoal(line,true);
           if(sc||st||mem||gl){rows.push(sc||st||mem||gl);found=true;j++;continue;}
-          const row = ytLiveRow(line);
+          const bullet = typeof cnuiNormalizeBulletStreamRow === 'function' ? cnuiNormalizeBulletStreamRow(line) : null;
+          const row = ytLiveRow(line) || (bullet ? ytLiveRow(bullet) : null);
           if(row){rows.push(row);found=true;j++;continue;}
           break;
         }

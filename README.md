@@ -6,11 +6,11 @@
   <img src="assets/brand/brand-logo.jpg" alt="MiroseV Emblem" width="112" style="border-radius: 50%;">
 </p>
 
-<h1 align="center">창냄 (ChangNaem) 베타 테스트 v0.9.8 for RisuAI</h1>
+<h1 align="center">창냄 (ChangNaem) 베타 테스트 v0.9.9 for RisuAI</h1>
 
 <p align="center">
   <strong>by <a href="https://github.com/MiroseVenner/">MiroseV</a> (Mirose Venner, The Gardener of the Poisoned Labyrinth)</strong><br>
-  RisuAI · PocketRisu 채팅 안에 70여 종의 PC·모바일 디스플레이 창과 NovelAI V5 / V4.5 삽화 생성 엔진을 경량 Zero-Lag UI로 구현하는 통합 플러그인 (<code>v0.9.8 베타 테스트</code> · <strong>전 플랫폼 게시글 상세 페이지 전면 확장</strong> · <strong>초기 6종 권한 일괄 요청</strong> · <strong>미수정 로어북 부팅 자동 덮어씌우기</strong> · <strong>4모듈 완전 분리</strong> · <strong>V5 Danbooru 태거 &amp; 심즈4 의상 슬롯</strong>)
+  RisuAI · PocketRisu 채팅 안에 70여 종의 PC·모바일 디스플레이 창과 NovelAI V5 / V4.5 삽화 생성 엔진을 경량 Zero-Lag UI로 구현하는 통합 플러그인 (<code>v0.9.9 베타 테스트</code> · <strong>라이브 축약 헤더/불릿 채팅 &amp; AI 목록 지원</strong> · <strong>그림 우선(Image-First) 통일</strong> · <strong>전 플랫폼 게시글 상세 페이지</strong> · <strong>4모듈 완전 분리</strong> · <strong>V5 Danbooru 태거 &amp; 심즈4 의상 슬롯</strong>)
 </p>
 
 ---
@@ -42,7 +42,7 @@ https://raw.githubusercontent.com/MiroseVenner/MiroseV-ChangNaem/main/dist/cnui.
    - `customCSS` 폴백이 동작한 경우 안내에 따라 **F5(새로고침) 또는 앱 재시작 1회**를 실행해 주세요.
 
 > [!IMPORTANT]
-> **로어북 · 모듈 자동 관리 안내 (v0.9.5 ~ v0.9.8)**
+> **로어북 · 모듈 자동 관리 안내 (v0.9.5 ~ v0.9.9)**
 > 1. **4모듈 분리 자동 관리**: 창냄은 자기 소유 모듈을 **문법(`S` 167)** · **분위기(`R` 160)** · **삽화(`NAI` 3)** 3개 로어북 모듈과 별도의 **이미지 보관함(`cnui-image-vault-v1`)**으로 분리해 자동 설치·활성화합니다. 타 제작자 모듈 및 캐릭터/채팅 연결은 절대 건드리지 않습니다.
 > 2. **업그레이드 시 미수정 로어북 부팅 자동 덮어씌우기**: 플러그인이 새 버전으로 업데이트되면, 사용자가 수정하지 않은 로어북 항목은 부팅 시 최신 규격으로 자동 덮어씌워지며 **사용자가 직접 수정한 본문·키워드·항시활성 설정 및 커스텀 추가 항목은 안전하게 보존**됩니다.
 > 3. **구 통합 로어북 자동 비활성화 및 이름 변경**: 기존 단일 통합 로어북을 사용하던 경우 사용자 수정 내용을 새 분할 모듈로 자동 이관한 뒤, 구 모듈은 비활성화(OFF)하고 이름을 **`창냄 레거시 모듈(사용자가 수정한적 없다면 삭제해도 됩니다)`**로 자동 변경해 둡니다. 직접 수정한 기록이 없다면 모듈 목록에서 안심하고 삭제하셔도 됩니다.
@@ -62,7 +62,7 @@ https://raw.githubusercontent.com/MiroseVenner/MiroseV-ChangNaem/main/dist/cnui.
   - RisuPotify 스타일 단일 컬럼 설정 창 & 4종 화면 테마(`리스포티파이` · `장미서재` · `백합정원` · `블랙앤화이트`) O(1) 즉시 전환 지원.
   - 활성 플랫폼만 동적 조립하는 경량 CSS 엔진 + PNG 스프라이트 시트 + 초경량 모드 지원.
   - 타 테마 플러그인(장미서재·백합정원 등) 및 외부 삽화 모듈(아르곤·카본 등)과의 공존 보호 계층 내장.
-- **NovelAI V5 / V4.5 삽화 생성 엔진 (v0.9.8, 기본 OFF · Zero-Cost)**:
+- **NovelAI V5 / V4.5 삽화 생성 엔진 (v0.9.9, 기본 OFF · Zero-Cost)**:
   - 기능을 끄면 API 호출·추가 CSS·IPC 비용 0.
   - 켜면 `createInlay` + `{{inlay::id}}` 0-IPC 즉시 렌더링과 3중 영구 복원(`readInlay` → `readImage` → `getLocalPluginStorage()`), 4모듈 분리 구조(문법/분위기/삽화 지시/그림 자산 폴백 보관함)로 쾌적하게 동작.
   - **V5 Danbooru 태거 & 심즈4 의상 슬롯**: 봇 카드·로어북 AI 외형 자동 추출, 4파트 외형 태그(체형·외형·악세서리·네거티브), 8종 기본 + 커스텀 심즈4 의상 슬롯, 다중 캐릭터 좌표(`use_coords`), 구도·소품 연속성, 커뮤니티 이미지-퍼스트 지침 지원.
@@ -72,10 +72,15 @@ https://raw.githubusercontent.com/MiroseVenner/MiroseV-ChangNaem/main/dist/cnui.
 
 ---
 
-## 베타 업데이트 내역 (v0.9.0 → v0.9.8)
+## 베타 업데이트 내역 (v0.9.0 → v0.9.9)
 
-> 아래 내역은 베타 테스트 계열(`v0.9.0 ~ v0.9.8`)의 주요 변경점을 이전 알파/프리뷰 이력과 분리해 정리한 요약입니다.
+> 아래 내역은 베타 테스트 계열(`v0.9.0 ~ v0.9.9`)의 주요 변경점을 이전 알파/프리뷰 이력과 분리해 정리한 요약입니다.
 
+- **v0.9.9**:
+  - **라이브 방송 축약 헤더 및 불릿 채팅 행 파싱 지원**: `[치지직 방송|제목|시청자=...]`, `[트위치 방송|...]`, `[유튜브 라이브|...]`, SOOP·Kick·TikTok·일반 라이브 축약 헤더와 `[🖼방송화면:]` 16:9 프레임 제목·시청자 수 연동, 블록 내 `- 닉네임: 내용` 불릿 채팅 행 파싱 지원.
+  - **AI 서비스 4종+ 목록 렌더링 지원**: ChatGPT·Gemini·Claude·Grok·Character.AI·RisuAI 응답 내부의 순서 있는 목록(`1.`, `1)`), 순서 없는 목록(`-`, `*`, `•`, `- 항목: 설명`), 중첩 하위 목록 및 인라인 굵게/코드 렌더링 지원.
+  - **비너스의 가호 OFF 경계 보호**: `비너스의 가호` 비활성 시 `[비너스 신성 중계 CHAT|...]` 아래 행이 레거시 일반 방송 채팅창으로 오변환되지 않도록 보호.
+  - **그림 먼저 + 글자 뒤(Image-First) 일괄 통일**: 커뮤니티·SNS·팬덤·크리에이터·다크웹 게시글·피드·댓글의 로어북 지침·예제(`CHAT_TESTS.md`)·렌더러 출력 순서를 그림 우선으로 통일.
 - **v0.9.8**:
   - **글로벌 커뮤니티 3종 전용 게시글 상세 페이지 신설**: Reddit(`r/`·`u/`·플레어·OP 배지·접이식 중첩 세로 트리), 4chan(`File:`·`>` 그린텍스트·`>>No.` 앵커·번호 답글), A챤네루/5ch(`1`번 OP + 순번 레스·`ID:`·`>>1` 앵커) 전용 `[...|게시글:...]` ~ `[/게시글]` UI 도입.
   - **국내 5대 커뮤니티 상세 UI 고도화**: 디시인사이드(`주딱`/`파딱`/`고정`/`반고정`/유동 IP·말머리 칩·개념글 추천/비추천), 아카라이브(채널·구독자·말머리·배지·스크랩 바), 에펨코리아(말머리·조회/추천 요약·`(베댓)`/`(BEST)` 강조), 네이버 카페(등급 배지 `매니저`/`스탭`/`열심`·좋아요/공유 바), 루리웹(말머리·`Lv.N` 배지·`BEST` 댓글 강조) 업그레이드.

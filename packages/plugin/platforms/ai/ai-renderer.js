@@ -10,11 +10,95 @@
     ['novelimage', /^(?:NovelAI\s*이미지(?:\s*생성)?|NovelAI\s*Image|노벨\s*AI\s*이미지|NAI\s*이미지)$/i, 'NovelAI Image', 'NAI Diffusion V4', 'ai-nai'],
     ['risuai', /^(?:RisuAI|리스\s*AI|리수\s*AI|PocketRisu|포켓리스)$/i, 'RisuAI', 'RisuAI', 'ai-risu'],
   ];
+  const AI_OL_RE = /^([ \t]*)(\d+)[.)]\s+(.+)$/;
+  const AI_UL_RE = /^([ \t]*)(?:[-*+•◦▪])\s+(.+)$/;
   const aiEsc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
-  const aiFmtBody = (s, isCai) => formatWithForeignEmbeds(s, seg => {
+  function aiFmtInline(seg, isCai){
     let out = aiEsc(seg);
+    out = out.replace(/`([^`\r\n]+)`/g, '<code class="cnui-ai-icode">$1</code>');
+    out = out.replace(/\*\*([^*\r\n]+)\*\*/g, '<strong>$1</strong>');
     if (isCai) out = out.replace(/\*([^*\r\n]+)\*/g, '<em class="cnui-ai-act">$1</em>');
-    return out.replace(/\r?\n/g, '<br>');
+    return out;
+  }
+  const aiFmtBody = (s, isCai) => formatWithForeignEmbeds(s, seg => {
+    if (!/^[ \t]*(?:[-*+•◦▪]|\d+[.)])\s+/m.test(seg)) {
+      return aiFmtInline(seg, isCai).replace(/\r?\n/g, '<br>');
+    }
+    const rawLines = seg.split(/\r?\n/);
+    const blocks = [];
+    let textBuf = [];
+    let listTag = null;
+    let listSub = false;
+    const flushText = (trimTail) => {
+      while (trimTail && textBuf.length && !textBuf[textBuf.length - 1].trim()) textBuf.pop();
+      while (blocks.length && textBuf.length && !textBuf[0].trim()) textBuf.shift();
+      if (!textBuf.length) return;
+      blocks.push(`<div class="cnui-ai-p">${textBuf.map(l => aiFmtInline(l, isCai)).join('<br>')}</div>`);
+      textBuf = [];
+    };
+    const flushList = () => {
+      if (!listTag) return;
+      blocks.push(`</${listTag}>`);
+      listTag = null;
+      listSub = false;
+    };
+    const matchListLine = (line) => {
+      const olM = AI_OL_RE.exec(line);
+      if (olM && !(olM[2] === '1' && /\s2[.)]\s/.test(olM[3]))) {
+        const ind = olM[1];
+        return { tag: 'ol', num: Number(olM[2]), isSub: ind.length >= 2 || ind.includes('\t'), text: olM[3] };
+      }
+      const ulM = AI_UL_RE.exec(line);
+      if (ulM) {
+        const ind = ulM[1];
+        return { tag: 'ul', num: null, isSub: ind.length >= 2 || ind.includes('\t'), text: ulM[2] };
+      }
+      return null;
+    };
+    for (let k = 0; k < rawLines.length; k++) {
+      const ln = rawLines[k];
+      const item = matchListLine(ln);
+      if (item) {
+        flushText(true);
+        if (listTag && (listTag !== item.tag || listSub !== item.isSub)) {
+          flushList();
+        }
+        if (!listTag) {
+          const subCls = item.isSub ? ' cnui-ai-list-sub' : '';
+          const startAttr = item.tag === 'ol' && item.num !== 1 ? ` start="${item.num}"` : '';
+          blocks.push(`<${item.tag} class="cnui-ai-${item.tag}${subCls}"${startAttr}>`);
+          listTag = item.tag;
+          listSub = item.isSub;
+        }
+        const valAttr = item.tag === 'ol' ? ` value="${item.num}"` : '';
+        blocks.push(`<li class="cnui-ai-li"${valAttr}>${aiFmtInline(item.text, isCai)}</li>`);
+        continue;
+      }
+      if (listTag && /^[ \t]{2,}\S/.test(ln) && blocks.length && blocks[blocks.length - 1].endsWith('</li>')) {
+        blocks[blocks.length - 1] = blocks[blocks.length - 1].slice(0, -5) + `<br>${aiFmtInline(ln.trim(), isCai)}</li>`;
+        continue;
+      }
+      if (!ln.trim()) {
+        if (listTag) {
+          let nextItem = null;
+          for (let p = k + 1; p < rawLines.length; p++) {
+            if (rawLines[p].trim()) { nextItem = matchListLine(rawLines[p]); break; }
+          }
+          if (nextItem && nextItem.tag === listTag && nextItem.isSub === listSub) {
+            continue;
+          }
+          flushList();
+          continue;
+        }
+        if (textBuf.length) textBuf.push('');
+        continue;
+      }
+      flushList();
+      textBuf.push(ln);
+    }
+    flushList();
+    flushText(false);
+    return blocks.join('');
   });
 
   function parseAiHeader(line){
@@ -48,6 +132,22 @@
   }
   function isAiHeader(line){return !!parseAiHeader(line);}
   function isAiUserSender(name){return /^(?:나|사용자|유저|본인|me|user|you)$/i.test(String(name||'').trim());}
+  function isAiKnownBotSpeaker(sender, meta, firstBotSender){
+    const s = String(sender || '').trim();
+    if (!s || /[*`]/.test(s)) return false;
+    const low = s.toLowerCase();
+    if (firstBotSender && low === String(firstBotSender).trim().toLowerCase()) return true;
+    if (/^(?:AI|Assistant|어시스턴트|봇|Bot|챗봇|모델)$/i.test(s)) return true;
+    const ex = meta?.extra || {};
+    const cands = [meta?.brand, meta?.model, meta?.title, ex.bot, ex['봇']];
+    for (const c of cands) {
+      if (c && low === String(c).trim().toLowerCase()) return true;
+    }
+    for (const sp of AI_SERVICE_SPECS) {
+      if (sp[1].test(s) || low === String(sp[2]).toLowerCase()) return true;
+    }
+    return false;
+  }
 
   function renderAiBlock(meta, turns){
     const ex = meta.extra || {};
@@ -130,11 +230,13 @@
         continue;
       }
       const isNai = meta.id === 'novelstory' || meta.id === 'novelimage';
-      let j = i+1, turns = [], pendingThinks = [], empty = 0, doubleSpaced = false;
+      let j = i+1, turns = [], pendingThinks = [], empty = 0, doubleSpaced = false, firstBotSender = '', lastLineWasList = false;
       while(j < lines.length){
-        const cur = (typeof cnuiUnwrapLine === 'function' ? cnuiUnwrapLine(lines[j]) : lines[j].trim());
+        const rawLine = lines[j].replace(/[\r\n]+$/, '');
+        const leadIndent = (/^([ \t]*)/.exec(rawLine) || ['', ''])[1];
+        const cur = (typeof cnuiUnwrapLine === 'function' ? cnuiUnwrapLine(rawLine) : rawLine.trim());
         if(!cur){if(j === i+1 && empty === 0)doubleSpaced = true;empty++;if(empty>=2)break;j++;continue;}
-        if(parseAiHeader(cur) || (typeof isMessengerHeader === 'function' && isMessengerHeader(cur)) || /^#{1,6}\s+|^-{3,}$|^```/.test(cur) || /^\[(?:치지직|CHZZK|SOOP|숲|Twitch|트위치|YouTube|유튜브|Kick|킥|TikTok|틱톡|디시인사이드|아카라이브|에펨코리아|펨코|네이버카페|루리웹|Reddit|4chan|A챤네루|X\||Twitter\||비너스|윈도우\s*팝업|맥\s*팝업|터미널|슬랙|노션|GitHub)/i.test(cur))break;
+        if(parseAiHeader(cur) || (typeof isMessengerHeader === 'function' && isMessengerHeader(cur)) || (typeof isAnyCnuiBlockBoundary === 'function' && isAnyCnuiBlockBoundary(cur)) || /^#{1,6}\s+|^-{3,}$|^```/.test(cur) || /^\[(?:치지직|CHZZK|SOOP|숲|Twitch|트위치|YouTube|유튜브|Kick|킥|TikTok|틱톡|디시인사이드|아카라이브|에펨코리아|펨코|네이버카페|루리웹|Reddit|4chan|A챤네루|X\||Twitter\||비너스|윈도우\s*팝업|맥\s*팝업|터미널|슬랙|노션|GitHub)/i.test(cur))break;
         if(isNai){
           const naiTag = parseCnuiIllustTag(cur, { allowLegacy: true })
             ? cur
@@ -165,9 +267,10 @@
             continue;
           }
         }
-        const th = /^\[(?:생각|추론|사고|사고과정|Thinking|Thought|Reasoning)\s*:\s*(.*?)\]$/i.exec(cur);
+        const th = /^\[(?:생각|추론|사고|사고과정|Thinking|Thought|Reasoning)\s*[:：]\s*(.*?)\]$/i.exec(cur);
         if(th){
           empty = 0;
+          lastLineWasList = false;
           if(turns.length && turns[turns.length-1].role === 'bot' && !turns[turns.length-1].body){
             turns[turns.length-1].thinks.push(th[1].trim());
           }else{
@@ -176,13 +279,39 @@
           j++;
           continue;
         }
-        const row = /^-\s+([^:()\[\]\r\n]+(?:\([^()]*\))?)\s*:\s*(.*)$/.exec(cur);
-        if(!row){
+        const row = !leadIndent ? /^-\s+([^:：()\[\]\r\n]+(?:\([^()]*\))?)\s*[:：]\s*(.*)$/.exec(cur) : null;
+        let isNewTurn = false;
+        let candSender = '';
+        let candIsUser = false;
+        if(row){
+          candSender = row[1].replace(/\([^()]*\)$/, '').trim();
+          candIsUser = isAiUserSender(candSender);
+          const prevTurn = turns.length ? turns[turns.length - 1] : null;
+          const isCustomService = meta.id === 'characterai' || meta.id === 'risuai';
+          const candIsKnownBot = isAiKnownBotSpeaker(candSender, meta, firstBotSender);
+          const isFirstCustomBot = isCustomService && !firstBotSender && prevTurn && prevTurn.role === 'user' && !/[*`]/.test(candSender) && !/^\d/.test(candSender) && candSender.length <= 24;
+          isNewTurn = !prevTurn || candIsUser || pendingThinks.length > 0 || candIsKnownBot || isFirstCustomBot;
+        }
+        if(!row || !isNewTurn){
+          if(turns.length && (AI_OL_RE.test(rawLine) || AI_UL_RE.test(rawLine))){
+            const prevBody = turns[turns.length - 1].body;
+            turns[turns.length - 1].body = prevBody ? (prevBody + (empty > 0 ? '\n\n' : '\n') + rawLine) : rawLine;
+            empty = 0;
+            lastLineWasList = true;
+            j++;
+            continue;
+          }
+          if(turns.length && empty === 0 && lastLineWasList && /^[ \t]{2,}\S/.test(rawLine)){
+            turns[turns.length - 1].body += '\n' + rawLine;
+            j++;
+            continue;
+          }
           if(!empty && turns.length){
             const emb = consumeForeignEmbedLines(lines, j);
             if(emb){
-              const nextCur = (lines[emb.endIdx + 1] || '').trim();
-              if(nextCur && (/^-\s+[^:()\[\]\r\n]+(?:\([^()]*\))?\s*:/.test(nextCur) || /^\[(?:생각|추론|사고|사고과정|Thinking|Thought|Reasoning)\s*:/i.test(nextCur))){
+              const nextRaw = (lines[emb.endIdx + 1] || '').replace(/[\r\n]+$/, '');
+              const nextCur = nextRaw.trim();
+              if(nextCur && (/^-\s+[^:：()\[\]\r\n]+(?:\([^()]*\))?\s*[:：]/.test(nextCur) || /^\[(?:생각|추론|사고|사고과정|Thinking|Thought|Reasoning)\s*[:：]/i.test(nextCur) || AI_OL_RE.test(nextRaw) || AI_UL_RE.test(nextRaw))){
                 turns[turns.length - 1].body += '\n' + emb.raw;
                 j = emb.endIdx + 1;
                 continue;
@@ -192,12 +321,14 @@
           break;
         }
         empty = 0;
-        const sender = row[1].replace(/\([^()]*\)$/, '').trim();
+        lastLineWasList = false;
+        const sender = candSender;
         let body = row[2].trim();
-        const role = isAiUserSender(sender) ? 'user' : 'bot';
+        const role = candIsUser ? 'user' : 'bot';
+        if(role === 'bot' && !firstBotSender) firstBotSender = sender;
         const thinks = role === 'bot' ? pendingThinks.splice(0) : [];
         // Inline [생각: ...] prefix inside bot line
-        const inlineTh = /^\[(?:생각|추론|사고|Thinking|Thought)\s*:\s*([^\]]+)\]\s*(.*)$/i.exec(body);
+        const inlineTh = /^\[(?:생각|추론|사고|Thinking|Thought)\s*[:：]\s*([^\]]+)\]\s*(.*)$/i.exec(body);
         if(role === 'bot' && inlineTh){
           thinks.push(inlineTh[1].trim());
           body = inlineTh[2].trim();
